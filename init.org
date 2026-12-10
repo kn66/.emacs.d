@@ -25,14 +25,42 @@ Emacs 30.2 と Emacs 31 の組み込み機能を中心に、補完・検索・�
   emacs -Q --batch --eval "(require 'org)" --eval '(org-babel-tangle-file "init.org")'
 #+end_src
 
+* Windows の外部コマンドを任意の場所に配置する
+
+ユーザーフォルダ内に展開したコマンドを使う場合は、=external-tools.example.el= を
+同じディレクトリの =external-tools.el= にコピーし、パスを編集して Emacs を再起動します。
+任意のマシン固有ファイルとして Windows でのみ読み込み、Git の管理対象外にします。
+ファイルがなければ従来の設定を使います。
+
+Emacs 標準の変数に実行ファイルのパスを直接設定します。
+find は =find-program=、grep は =grep-program=、diff は =diff-command= です。
+=grep-command= は引数を含むコマンド文字列なので、例では別途設定しています。
+Git は =vc-git-program= と =magit-git-executable=、Ediff は =ediff-diff-program= を使います。
+Consult は別の引数変数を持つため、例の =with-eval-after-load= で直接指定します。
+
+find・grep・diff には GNU 互換のものを使い、必要な DLL も含めて展開してください。
+Windows のパスは =C:/Users/...= のようにスラッシュで記述します。
+標準の find・grep はパスをシェルコマンドにも組み込むため、配置先に空白を含めないでください。
+このファイルはパッケージ取得より前に読み込みます。
+
+#+begin_src emacs-lisp
+  ;;; init.el --- 個人用 Emacs 設定 -*- lexical-binding: t; -*-
+  ;; このファイルは init.org から生成します。設定の変更は init.org で行ってください。
+
+  (setq custom-file (locate-user-emacs-file "custom.el"))
+
+  (when (eq system-type 'windows-nt)
+    (load (locate-user-emacs-file "external-tools.el") 'noerror 'nomessage))
+#+end_src
+
 * use-package の準備
 
 Emacs 30.2 / 31 に同梱されている =use-package= を読み込みます。
 外部パッケージは原則として GNU ELPA・NonGNU ELPA・MELPA から取得します。
-Magit・gptel・solarized-theme は NonGNU ELPA、Puni・Nucleo・Migemo・Copilot・consult-dir・
+Magit・gptel・solarized-theme・markdown-mode は NonGNU ELPA、Puni・Copilot・consult-dir・
 Emacs 31.1 以上の =tempel-collection= は MELPA、
 それ以外は各宣言で GNU ELPA を指定します。
-アーカイブに未収録の =dired-clipboard= は公式リポジトリから取得します。
+=dired-clipboard= と =nucleo-completion= は公式リポジトリから取得します。
 =tempel-collection= は Emacs 31.1 以上では MELPA から導入します。
 それ以前の Emacs では例外として公式リポジトリから取得し、互換版に固定します。
 各宣言の =:ensure nil= は、通常のパッケージアーカイブからのインストールを行わない指定です。
@@ -53,11 +81,6 @@ Emacs 31.1 以降では =package-review-policy= を =t= にし、
 Emacs 30.2 では設定項目がないため、有効化をスキップします。
 
 #+begin_src emacs-lisp
-  ;;; init.el --- 個人用 Emacs 設定 -*- lexical-binding: t; -*-
-  ;; このファイルは init.org から生成します。設定の変更は init.org で行ってください。
-
-  (setq custom-file (locate-user-emacs-file "custom.el"))
-
   (require 'use-package)
 
   (use-package package
@@ -133,7 +156,6 @@ Emacs 30.2 では設定項目がないため、有効化をスキップします
 
 =cursor-type= を幅 3 ピクセルの縦線にし、=blink-cursor-mode= を無効にして点滅させません。
 テーマ読み込み後にカーソル色をマゼンタ（=#d33682=）に設定します。
-=global-hl-line-mode= でカーソルのある行を強調します。
 
 ** ファイル削除・改行・字下げ
 
@@ -184,8 +206,7 @@ Emacs 30.2 では設定項目がないため、有効化をスキップします
     (setq-default cursor-type '(bar . 3))
     (column-number-mode +1)
     (minibuffer-depth-indicate-mode +1)
-    (blink-cursor-mode -1)
-    (global-hl-line-mode +1))
+    (blink-cursor-mode -1))
 #+end_src
 
 * テーマ
@@ -200,6 +221,79 @@ NonGNU ELPA の =solarized-theme= を導入し、起動時に =solarized-light= 
     :config
     (load-theme 'solarized-light t)
     (set-face-attribute 'cursor nil :background "#d33682"))
+#+end_src
+
+* 操作後の一時的な強調表示
+
+GNU ELPA の =pulsar= で、フォーカスが戻ったときやウィンドウ・バッファを
+切り替えたときにカーソル行を一時的に強調します。検索結果への移動や
+コピー・貼り付けなども強調し、通常の編集時には行を常時強調しません。
+ウィンドウの分割や削除などでも強調されます。
+
+#+begin_src emacs-lisp
+  (use-package pulsar
+    :ensure t
+    :pin gnu
+    :demand t
+    :custom
+    (pulsar-pulse-on-window-change t)
+    :config
+    (dolist (command '(isearch-exit consult-line consult-ripgrep
+                       consult-git-grep my-consult-ripgrep-from-current-directory
+                       my-consult-ripgrep-with-encoding))
+      (add-to-list 'pulsar-pulse-functions command))
+    (setq pulsar-pulse-functions (delq 'handle-switch-frame pulsar-pulse-functions))
+    (defun my-pulsar-on-focus ()
+      "Pulse the current line when the selected frame gains focus."
+      (when (frame-focus-state (selected-frame))
+        (with-selected-window (frame-selected-window (selected-frame))
+          (unless (minibufferp)
+            (pulsar-pulse-line)))))
+    (add-function :after after-focus-change-function #'my-pulsar-on-focus)
+    (add-hook 'next-error-hook #'pulsar-pulse-line)
+    (pulsar-global-mode +1))
+#+end_src
+
+* 画面の余白と背景
+
+標準のフレーム設定と =window-divider-mode= で余白を管理します。
+外周は 10px、左右に分割したウィンドウの間は 16px、左右の fringe は 8px にします。
+分割境界は本文の背景色に合わせ、太い線ではなく余白として表示します。
+新しい GUI フレームやテーマの変更にも同じ設定を適用します。
+モードラインやヘッダーラインの face は変更せず、テーマの表示を使います。
+GUI フレームの背景は =alpha-background= で不透明度 95% にします。
+
+#+begin_src emacs-lisp
+  (use-package frame
+    :ensure nil
+    :demand t
+    :preface
+    (defun my-update-window-divider-colors (&rest _)
+      "Blend window dividers into each graphical frame's background."
+      (dolist (frame (frame-list))
+        (when (display-graphic-p frame)
+          (let ((background (face-background 'default frame t)))
+            (when (and (stringp background)
+                       (not (string= background "unspecified-bg")))
+              (dolist (face '(window-divider
+                              window-divider-first-pixel
+                              window-divider-last-pixel))
+                (set-face-attribute face frame
+                                    :foreground background
+                                    :background background)))))))
+    :custom
+    (window-divider-default-places 'right-only)
+    (window-divider-default-right-width 16)
+    :config
+    (modify-all-frames-parameters '((internal-border-width . 10)
+                                    (left-fringe . 8)
+                                    (right-fringe . 8)
+                                    (alpha-background . 95)))
+    (window-divider-mode +1)
+    (add-hook 'enable-theme-functions #'my-update-window-divider-colors)
+    (add-hook 'disable-theme-functions #'my-update-window-divider-colors)
+    (add-hook 'after-make-frame-functions #'my-update-window-divider-colors)
+    (my-update-window-divider-colors))
 #+end_src
 
 * フォント
@@ -250,31 +344,42 @@ Windows の両フォントはインストール済みです。Fedora などへ�
 
 * 日本語入力
 
-GUI 版 Emacs では OS の日本語入力を使います。Emacs 内蔵の入力方式は
-設定しません。=C-\= は Emacs 内蔵の入力方式の切替であり、OS の IME
-の切替には使いません。
+GUI 版 Emacs では OS の日本語入力を使います。
 
 ** Windows
 
 ネイティブ版 Emacs では Microsoft IME を使います。Windows の
-「日本語 - Microsoft IME」を有効にし、Windows 側のキーで日本語入力を
-切り替えます。Emacs への追加パッケージは不要です。
+「日本語 - Microsoft IME」を有効にすると、編集中、ミニバッファ、検索中に
+=C-\= または「半角/全角」で切り替えられます。モードラインの =[あ]= は IME オン、
+=[A]= はオフを示します。Emacs への追加パッケージは不要です。
 [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Windows-Keyboard.html][Emacs マニュアル]]に Windows IME への対応が記載されています。
 
-** Fedora GNOME（Wayland / Fcitx 5）
+[[https://github.com/trueroad/tr-emacs-ime-module][tr-ime]] の標準機能向け実装を参考に、切り替え要求が Windows に反映されたかを
+回数を限って確認します。
 
-この環境では Fcitx 5 + Mozc と =emacs-pgtk= を使います。
-GTK の入力方式を ~GTK_IM_MODULE=fcitx~ に設定したデスクトップセッションで
-Emacs を起動してください。現在の環境にはこの設定と Mozc の登録があります。
-X11 版 Emacs では ~XMODIFIERS=@im=fcitx~ の設定も認識します。
+** Fedora GNOME（Wayland）
 
-Fcitx 5 の [[https://github.com/fcitx/fcitx5/blob/master/src/modules/dbus/dbusmodule.cpp][D-Bus コントローラー]]を使い、入力状態の取得とオン・オフを行います。
-Emacs に追加パッケージは不要ですが、D-Bus 対応の Emacs が必要です。
-外部コマンドをキー入力のたびに起動せず、Emacs から直接通信します。
-Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では自動制御を行いません。
+GNOME の入力ソースに IBus + Mozc を使い、Wayland 対応の
+=emacs-pgtk= で Emacs を起動します。Fedora で次を実行します。
+[[https://packages.fedoraproject.org/pkgs/mozc/][IBus + Mozc]] と [[https://packages.fedoraproject.org/pkgs/emacs/emacs-pgtk/][emacs-pgtk]] は Fedora のパッケージです。
 
-** コマンド操作中の英字入力（Windows / Fedora 共通）
+#+begin_src sh :tangle no
+sudo dnf install ibus-mozc emacs-pgtk
+#+end_src
 
+その後、ログインし直して GNOME の「設定 → キーボード → 入力ソース」に
+「日本語（Mozc）」を追加します。=emacs-pgtk= で起動し、GNOME 側で
+その入力ソースと「ひらがな」を選びます。
+Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[IM]=、
+もう一度押して直接入力に戻すと =[A]= を表示します。=[IM]= のときの
+変換モードは GNOME 側で確認できます。Mozc が起動のたびに直接入力に戻る場合は、
+[[https://github.com/google/mozc/blob/master/docs/configurations.md][Mozc の設定]]の =active_on_launch= を =True= にします。
+
+** コマンド入力と状態の復元
+
+=y/n= や =yes/no= の確認、Gnus で次のグループに進むときの確認など、
+応答のキーを読む間だけ IME をオフにします。
+応答または =C-g= の後は確認前の状態に戻します。
 ミニバッファに入るときは IME の状態を保存して英字入力に切り替えます。
 ミニバッファ内で日本語が必要なときは手動で IME をオンにできます。
 確定または =C-g= でミニバッファを抜けたら、入る前の状態に戻します。
@@ -284,77 +389,93 @@ Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では�
 コマンド終了後は元の状態に戻し、コマンドがミニバッファを開く場合は
 保存した状態をミニバッファへ引き継ぎます。
 =repeat-mode= のキー列が続く間も英字入力を保ち、2 秒間操作がなければ
-繰り返しを終了して元の IME 状態へ戻します。読み取り専用バッファへ
-移ったときは IME をオフにし、編集可能なバッファへ戻ったら復元します。
+繰り返しを終了して元の IME 状態へ戻します。コマンド終了時に選ばれている
+ウィンドウが読み取り専用バッファを表示していれば IME をオフにし、
+編集可能なバッファへ戻ったら復元します。
 読み取り専用バッファでの日本語検索は手動で IME をオンにでき、検索を
-終えたら再びオフにします。Fedora では Emacs にフォーカスがある間だけ
-制御し、他のアプリを操作中に繰り返し終了タイマーが IME を変更することを防ぎます。
+終えたら再びオフにします。
 
 #+begin_src emacs-lisp
   (use-package minibuffer
     :ensure nil
-    :if (memq system-type '(windows-nt gnu/linux))
+    :if (or (eq system-type 'windows-nt) (fboundp 'pgtk-use-im-context))
     :config
     (defvar my-ime-prefix-state nil
-      "Saved (BUFFER . STATUS) for an IME key prefix.")
+      "Saved (BUFFER . STATUS) for a native IME key prefix.")
 
     (defvar my-ime-last-editable-state nil
-      "Last IME status observed in an editable buffer.")
+      "Last native IME status observed in an editable buffer.")
 
     (defvar my-ime-readonly-state nil
-      "IME status to restore after leaving read-only buffers.")
+      "Native IME status to restore after leaving read-only buffers.")
 
     (defvar-local my-minibuffer-ime-open-status nil
-      "Saved IME status for this minibuffer invocation.")
-
-    (when (eq system-type 'gnu/linux)
-      (require 'dbus nil t))
-
-    (defun my-ime-fcitx5-call (method)
-      "Call Fcitx 5 controller METHOD without starting an IME daemon.
-  Return nil if the session bus or controller is unavailable.  Bound each
-  D-Bus call to 100 milliseconds so command hooks cannot wait indefinitely."
-      (when (fboundp 'dbus-call-method)
-        (condition-case nil
-            (let ((owner (dbus-call-method
-                          :session "org.freedesktop.DBus"
-                          "/org/freedesktop/DBus" "org.freedesktop.DBus"
-                          "GetNameOwner" :timeout 100 "org.fcitx.Fcitx5")))
-              (when owner
-                (dbus-call-method
-                 :session owner "/controller" "org.fcitx.Fcitx.Controller1"
-                 method :timeout 100)))
-          (error nil))))
+      "Saved native IME status for this minibuffer invocation.")
 
     (defun my-ime-available-p ()
-      "Return non-nil when the selected GUI frame supports IME control."
-      (and (display-graphic-p)
-           (pcase system-type
-             ('windows-nt
-              (and (fboundp 'w32-get-ime-open-status)
+      "Return non-nil if the selected frame can use its native input method."
+      (pcase window-system
+        ('w32 (and (fboundp 'w32-get-ime-open-status)
                    (fboundp 'w32-set-ime-open-status)))
-             ('gnu/linux
-              ;; The controller operates on the most recent input context.
-              ;; Never change another application's IME from a repeat timer.
-              (and (eq (frame-focus-state) t)
-                   (or (equal (getenv "GTK_IM_MODULE") "fcitx")
-                       (and (eq window-system 'x)
-                            (equal (getenv "XMODIFIERS") "@im=fcitx")))
-                   (memq (my-ime-fcitx5-call "State") '(1 2)))))))
+        ('pgtk (fboundp 'pgtk-use-im-context))))
 
-    (defun my-ime-get-open-status ()
-      "Return non-nil if the OS IME is active on the selected frame."
-      (pcase system-type
-        ('windows-nt (w32-get-ime-open-status))
-        ('gnu/linux (eq (my-ime-fcitx5-call "State") 2))))
+    (defun my-ime-open-p ()
+      "Return whether the native input method is enabled for this display."
+      (if (eq window-system 'pgtk)
+          (eq (terminal-parameter nil 'my-ime-gtk-state) 'enabled)
+        (w32-get-ime-open-status)))
 
-    (defun my-ime-set-open-status (status)
-      "Set the selected frame's OS IME to STATUS."
-      (pcase system-type
-        ('windows-nt (w32-set-ime-open-status status))
-        ('gnu/linux
-         (when (eq (frame-focus-state) t)
-           (my-ime-fcitx5-call (if status "Activate" "Deactivate"))))))
+    (defun my-ime-update-indicator ()
+      "Update the Windows indicator after either Emacs or Windows changes it."
+      (when (and (eq window-system 'w32) (my-ime-available-p))
+        (let ((indicator (if (my-ime-open-p) "[あ]" "[A]")))
+          (unless (equal indicator (frame-parameter nil 'my-ime-indicator))
+            (set-frame-parameter nil 'my-ime-indicator indicator)
+            (force-mode-line-update t)))))
+
+    (defun my-ime-mode-line ()
+      "Describe the selected display's native input."
+      (if (eq window-system 'pgtk)
+          (if (my-ime-open-p) "[IM]" "[A]")
+        (frame-parameter nil 'my-ime-indicator)))
+
+    (defun my-ime-set-status (status)
+      "Enable or disable native input for the selected display."
+      (if (eq window-system 'pgtk)
+          (let ((state (if status 'enabled 'direct)))
+            (unless (eq state (terminal-parameter nil 'my-ime-gtk-state))
+              (pgtk-use-im-context status)
+              (set-terminal-parameter nil 'my-ime-gtk-state state)
+              (force-mode-line-update t)))
+        (w32-set-ime-open-status status)
+        (let ((remaining 10))
+          (while (and (> remaining 0) (xor status (w32-get-ime-open-status)))
+            (thread-yield)
+            (setq remaining (1- remaining))))
+        (my-ime-update-indicator)))
+
+    (defun my-ime-toggle ()
+      "Toggle the native IME for the selected graphical frame."
+      (interactive)
+      (when current-input-method (deactivate-input-method))
+      (my-ime-set-status (not (my-ime-open-p))))
+
+    (defun my-ime-toggle-binding (standard-command)
+      "Use the native toggle on supported frames and STANDARD-COMMAND elsewhere."
+      (if (my-ime-available-p) #'my-ime-toggle standard-command))
+
+    (defun my-ime-confirm-in-english (original &rest args)
+      "Read a confirmation with the IME off, then restore its entry status."
+      (if (not (my-ime-available-p))
+          (apply original args)
+        (let ((status (my-ime-open-p))
+              ;; A nested minibuffer belongs to the prompt, not its caller.
+              (my-ime-prefix-state nil))
+          (unwind-protect
+              (progn
+                (my-ime-set-status nil)
+                (apply original args))
+            (my-ime-set-status status)))))
 
     (defun my-ime-prefix-translation (key)
       "Return a translation for KEY that turns off the IME first."
@@ -362,8 +483,8 @@ Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では�
         (when (and (my-ime-available-p)
                    (null my-ime-prefix-state))
           (setq my-ime-prefix-state
-                (cons (current-buffer) (my-ime-get-open-status)))
-          (my-ime-set-open-status nil))
+                (cons (current-buffer) (my-ime-open-p)))
+          (my-ime-set-status nil))
         key))
 
     (defun my-ime-restore-prefix ()
@@ -372,7 +493,7 @@ Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では�
         (let ((status (cdr my-ime-prefix-state)))
           (setq my-ime-prefix-state nil)
           (when (my-ime-available-p)
-            (my-ime-set-open-status status))
+            (my-ime-set-status status))
           (unless (or (minibufferp) buffer-read-only)
             (setq my-ime-last-editable-state (cons t status))))))
 
@@ -389,42 +510,47 @@ Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では�
                             ((bound-and-true-p repeat-in-progress)
                              (if my-ime-last-editable-state
                                  (cdr my-ime-last-editable-state)
-                               (my-ime-get-open-status)))
-                            (t (my-ime-get-open-status)))))))
+                               (my-ime-open-p)))
+                            (t (my-ime-open-p)))))))
 
     (defun my-ime-after-command ()
       "Keep command-only buffers and repeat keys in English."
-      (when (and (my-ime-available-p) (not (minibufferp)))
-        (cond
-         (buffer-read-only
-          (unless my-ime-readonly-state
-            (setq my-ime-readonly-state
-                  (or (and my-ime-prefix-state
-                           (cons t (cdr my-ime-prefix-state)))
-                      my-ime-last-editable-state
-                      (cons t (my-ime-get-open-status))))
-            (my-ime-set-open-status nil))
-          (setq my-ime-prefix-state nil))
-         (my-ime-readonly-state
-          (let ((status (cdr my-ime-readonly-state)))
-            (setq my-ime-readonly-state nil
-                  my-ime-last-editable-state (cons t status))
-            (if (bound-and-true-p repeat-in-progress)
-                (progn
-                  (setq my-ime-prefix-state
-                        (cons (current-buffer) status))
-                  (my-ime-set-open-status nil))
-              (setq my-ime-prefix-state nil)
-              (my-ime-set-open-status status))))
-         ((bound-and-true-p repeat-in-progress)
-          (unless my-ime-prefix-state
-            (setq my-ime-prefix-state
-                  (cons (current-buffer)
-                        (if my-ime-last-editable-state
-                            (cdr my-ime-last-editable-state)
-                          (my-ime-get-open-status))))
-            (my-ime-set-open-status nil)))
-         (t (my-ime-restore-prefix)))))
+      ;; A command can select a window inside `with-current-buffer', then
+      ;; return with its original buffer current.
+      (with-current-buffer (window-buffer (selected-window))
+        (when (and (my-ime-available-p) (not (minibufferp)))
+          (cond
+           (buffer-read-only
+            (unless my-ime-readonly-state
+              (setq my-ime-readonly-state
+                    (or (and my-ime-prefix-state
+                             (cons t (cdr my-ime-prefix-state)))
+                        my-ime-last-editable-state
+                        (cons t (my-ime-open-p)))))
+            (when (and (not (bound-and-true-p isearch-mode))
+                       (my-ime-open-p))
+              (my-ime-set-status nil))
+            (setq my-ime-prefix-state nil))
+           (my-ime-readonly-state
+            (let ((status (cdr my-ime-readonly-state)))
+              (setq my-ime-readonly-state nil
+                    my-ime-last-editable-state (cons t status))
+              (if (bound-and-true-p repeat-in-progress)
+                  (progn
+                    (setq my-ime-prefix-state
+                          (cons (current-buffer) status))
+                    (my-ime-set-status nil))
+                (setq my-ime-prefix-state nil)
+                (my-ime-set-status status))))
+           ((bound-and-true-p repeat-in-progress)
+            (unless my-ime-prefix-state
+              (setq my-ime-prefix-state
+                    (cons (current-buffer)
+                          (if my-ime-last-editable-state
+                              (cdr my-ime-last-editable-state)
+                            (my-ime-open-p))))
+              (my-ime-set-status nil)))
+           (t (my-ime-restore-prefix))))))
 
     (defun my-ime-after-repeat-exit (&rest _)
       "Restore the IME when a repeat sequence ends while editing."
@@ -436,12 +562,16 @@ Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では�
       (when (and (my-ime-available-p)
                  buffer-read-only
                  my-ime-readonly-state)
-        (my-ime-set-open-status nil)))
+        (my-ime-set-status nil)))
 
-    (defun my-ime-install-prefix-keys (&optional frame)
-      "Translate command prefixes on graphical FRAME."
+    (defun my-ime-setup-frame (&optional frame)
+      "Initialize native input and command prefixes on graphical FRAME."
       (when (display-graphic-p frame)
         (with-selected-frame (or frame (selected-frame))
+          (when (and (eq window-system 'pgtk)
+                     (not (terminal-parameter nil 'my-ime-gtk-state)))
+            (my-ime-set-status nil))
+          (my-ime-update-indicator)
           (dolist (name '("C-x" "C-c" "C-h" "M-g" "M-s"))
             (let ((key (kbd name)))
               (unless (lookup-key input-decode-map key)
@@ -449,31 +579,47 @@ Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では�
                   (my-ime-prefix-translation key))))))))
 
     (defun my-minibuffer-disable-ime ()
-      "Save the IME state and turn it off in the minibuffer."
+      "Save the native IME state and turn it off in the minibuffer."
       (when (my-ime-available-p)
         (setq-local my-minibuffer-ime-open-status
                     (cons t (if my-ime-prefix-state
                                 (prog1 (cdr my-ime-prefix-state)
                                   (setq my-ime-prefix-state nil))
-                              (my-ime-get-open-status))))
-        (my-ime-set-open-status nil)))
+                              (my-ime-open-p))))
+        (my-ime-set-status nil)))
 
     (defun my-minibuffer-restore-ime ()
-      "Restore the IME state saved before minibuffer entry."
+      "Restore the native IME state saved before minibuffer entry."
       (when (my-ime-available-p)
         (when (eq (car-safe my-ime-prefix-state) (current-buffer))
           (setq my-ime-prefix-state nil))
         (when (car-safe my-minibuffer-ime-open-status)
-          (my-ime-set-open-status (cdr my-minibuffer-ime-open-status))
+          (my-ime-set-status (cdr my-minibuffer-ime-open-status))
           (setq-local my-minibuffer-ime-open-status nil))))
 
     (add-hook 'minibuffer-setup-hook #'my-minibuffer-disable-ime)
+    (keymap-set global-map "C-\\"
+                '(menu-item "" toggle-input-method :filter my-ime-toggle-binding))
+    (keymap-set isearch-mode-map "C-\\"
+                '(menu-item "" isearch-toggle-input-method :filter my-ime-toggle-binding))
+    (cl-pushnew '(:eval (my-ime-mode-line))
+                (default-value 'mode-line-mule-info) :test #'equal)
+    ;; Windows can change the IME without delivering an Emacs command.
+    (defvar my-ime-indicator-timer
+      (when (eq system-type 'windows-nt)
+        (run-at-time nil 1 #'my-ime-update-indicator)))
+    (when (fboundp 'pgtk-use-im-context)
+      (setq pgtk-use-im-context-on-new-connection nil))
+    (dolist (fn '(y-or-n-p yes-or-no-p))
+      (advice-add fn :around #'my-ime-confirm-in-english))
+    (with-eval-after-load 'gnus-util
+      (advice-add 'gnus-read-event-char :around #'my-ime-confirm-in-english))
     (add-hook 'minibuffer-exit-hook #'my-minibuffer-restore-ime)
     (add-hook 'pre-command-hook #'my-ime-before-command)
     (add-hook 'post-command-hook #'my-ime-after-command t)
     (add-hook 'isearch-mode-end-hook #'my-ime-after-isearch)
-    (add-hook 'after-make-frame-functions #'my-ime-install-prefix-keys)
-    (my-ime-install-prefix-keys)
+    (add-hook 'after-make-frame-functions #'my-ime-setup-frame)
+    (my-ime-setup-frame)
     (my-ime-before-command)
     (my-ime-after-command))
 #+end_src
@@ -527,8 +673,7 @@ Fcitx 5 が未起動の場合、端末フレーム、IBus を使う環境では�
 
 * Dired の表示・コピー先・ファイル名検索
 
-Dired は詳細を隠した状態で開き、ファイル名を見やすくします。
-=(= で詳細表示を切り替えられます。シンボリックリンクの参照先は表示します。
+Dired を開くと、ファイル名とともに権限やサイズなどの詳細を表示します。
 
 =dired-dwim-target= を有効にし、別ウィンドウにも Dired があるときは、
 そのディレクトリをコピーや移動の既定の宛先にします。
@@ -541,11 +686,8 @@ Dired は詳細を隠した状態で開き、ファイル名を見やすくし�
   (use-package dired
     :ensure nil
     :defer t
-    :hook
-    (dired-mode . dired-hide-details-mode)
     :custom
-    (dired-dwim-target t)
-    (dired-hide-details-hide-symlink-targets nil))
+    (dired-dwim-target t))
 
   (use-package dired-aux
     :ensure nil
@@ -579,6 +721,11 @@ Emacs 標準のパッケージ管理機能で NonGNU ELPA から Magit をイン
 =C-x g= または =M-x magit-status= で、現在のディレクトリの Git 状態を開きます。
 Magit 本体はコマンドを実行するまで読み込みを遅らせます。
 
+=C-x p p= でプロジェクトを選択した後は、メニューの =m Magit= から
+選択したプロジェクトの Git 状態を開けます。現在のプロジェクトでは =C-x p m= でも開けます。
+[[https://github.com/magit/magit/blob/main/lisp/magit-extras.el][Magit 公式の連携例]]に沿って =magit-project-status= を使い、
+Magit 本体の読み込み前から project のメニューに登録します。
+
 状態画面では =TAB= で差分を展開し、=s= でステージ、=u= でステージ解除、
 =c c= でコミットします。コミットメッセージは =C-c C-c= で確定します。
 =?= で操作メニュー、=q= で画面を閉じます。
@@ -587,7 +734,12 @@ Magit 本体はコマンドを実行するまで読み込みを遅らせます�
   (use-package magit
     :ensure t
     :pin nongnu
-    :bind ("C-x g" . magit-status))
+    :commands magit-project-status
+    :bind ("C-x g" . magit-status)
+    :init
+    (with-eval-after-load 'project
+      (keymap-set project-prefix-map "m" #'magit-project-status)
+      (add-to-list 'project-switch-commands '(magit-project-status "Magit" ?m) t)))
 #+end_src
 
 * バッファ一覧を Ibuffer に切り替える
@@ -612,6 +764,102 @@ Magit 本体はコマンドを実行するまで読み込みを遅らせます�
     :defer t
     :custom
     (imenu-auto-rescan t))
+#+end_src
+
+* Tree-sitter のメジャーモードを優先する
+
+ファイルを開くときに文法ライブラリを確認し、不足していればインストールするか尋ねます。
+Emacs 31 では組み込みの =treesit-enabled-modes= を =t=、
+=treesit-auto-install-grammar= を =ask= に設定します。
+以下の独自のモード選択処理は Emacs 30.2 向けの互換設定です。
+承諾してインストールできた場合は、そのまま Tree-sitter モードで開きます。
+Emacs 31 で断った場合や失敗した場合の動作は各組み込みモードに従います。
+Emacs 30.2 の互換設定では、断った場合や失敗した場合は従来のモードを使い、
+従来のモードがなければ =fundamental-mode= を使います。
+インストールには Git と C/C++ コンパイラが必要です。
+Emacs 30.2 で取得元が未登録の場合は、インストーラが取得元も尋ねます。
+起動時のダウンロード・コンパイルは行いません。
+Tree-sitter 本体に非対応の Emacs や、同梱されていないモードはスキップします。
+
+#+begin_src emacs-lisp
+  (use-package treesit
+    :ensure nil
+    :demand t
+    :config
+    (defun my-treesit-select-mode (languages mode fallback)
+      "Offer to install LANGUAGES, then select MODE or FALLBACK."
+      (let ((ready
+             (condition-case err
+                 (and
+                  (catch 'unavailable
+                    (dolist (language languages)
+                      (unless (treesit-language-available-p language)
+                        (unless (y-or-n-p
+                                 (format "Tree-sitter の %s 文法をインストールしますか？ "
+                                         language))
+                          (throw 'unavailable nil))
+                        (treesit-install-language-grammar language)
+                        (unless (treesit-language-available-p language)
+                          (throw 'unavailable nil))))
+                    t)
+                  (treesit-ready-p languages t))
+               (error
+                (message "Tree-sitter 文法を利用できません: %s"
+                         (error-message-string err))
+                nil))))
+        (funcall (if ready mode fallback))))
+    (when (treesit-available-p)
+      (if (boundp 'treesit-enabled-modes)
+          (progn
+            (setopt treesit-enabled-modes t)
+            (setopt treesit-auto-install-grammar 'ask))
+      (progn
+        ;; (LANGUAGE TS-MODE OLD-MODES FILE-PATTERN).  Some modes need
+        ;; more than one grammar; check them when opening a file.
+        (dolist (entry
+                 '((bash bash-ts-mode (sh-mode))
+                   (c c-ts-mode (c-mode))
+                   (cpp c++-ts-mode (c++-mode))
+                   (csharp csharp-ts-mode (csharp-mode))
+                   (cmake cmake-ts-mode (cmake-mode) "\\(?:CMakeLists\\.txt\\|\\.cmake\\)\\'")
+                   (css css-ts-mode (css-mode))
+                   (dockerfile dockerfile-ts-mode (dockerfile-mode) "\\(?:\\(?:Dockerfile\\|Containerfile\\)\\(?:\\..*\\)?\\|\\.[Dd]ockerfile\\)\\'")
+                   (elixir elixir-ts-mode (elixir-mode) "\\.exs?\\'")
+                   (go go-ts-mode (go-mode) "\\.go\\'")
+                   (gomod go-mod-ts-mode (go-mod-mode) "/go\\.mod\\'")
+                   (gowork go-work-ts-mode (go-work-mode) "/go\\.work\\'")
+                   (java java-ts-mode (java-mode))
+                   (javascript js-ts-mode (js-mode javascript-mode js2-mode))
+                   (json json-ts-mode (js-json-mode json-mode) "\\.json\\'")
+                   (lua lua-ts-mode (lua-mode) "\\.lua\\'")
+                   ((html css javascript) mhtml-ts-mode (mhtml-mode))
+                   (php php-ts-mode (php-mode) "\\.php\\'")
+                   (python python-ts-mode (python-mode))
+                   (ruby ruby-ts-mode (ruby-mode))
+                   (rust rust-ts-mode (rust-mode) "\\.rs\\'")
+                   (toml toml-ts-mode (conf-toml-mode toml-mode) "\\.toml\\'")
+                   (typescript typescript-ts-mode (typescript-mode) "\\.ts\\'")
+                   (tsx tsx-ts-mode (tsx-mode) "\\.[jt]sx\\'")
+                   (yaml yaml-ts-mode (yaml-mode) "\\.ya?ml\\'")))
+          (pcase-let ((`(,languages ,mode ,old-modes ,pattern) entry))
+            (when (fboundp mode)
+              (dolist (old-mode old-modes)
+                (let ((selector (intern (format "my-treesit-select-%s" old-mode))))
+                  (defalias selector
+                    (let ((languages (ensure-list languages))
+                          (mode mode)
+                          (fallback (if (fboundp old-mode) old-mode 'fundamental-mode)))
+                      (lambda () (my-treesit-select-mode languages mode fallback))))
+                  (setf (alist-get old-mode major-mode-remap-alist) selector)))
+              (when pattern
+                (let ((selector (intern (format "my-treesit-file-%s" mode))))
+                  (defalias selector
+                    (let ((languages (ensure-list languages))
+                          (mode mode)
+                          (fallback (or (seq-find #'fboundp old-modes)
+                                        'fundamental-mode)))
+                      (lambda () (my-treesit-select-mode languages mode fallback))))
+                  (add-to-list 'auto-mode-alist (cons pattern selector)))))))))))
 #+end_src
 
 * Emacs Lisp の診断
@@ -670,6 +918,148 @@ Capture では =t= で TODO を既存の =* Tasks= 見出しの下に記録し�
     (org-src-tab-acts-natively t))
 #+end_src
 
+** 画面端からのタスク入力
+
+=M-x org-capture-dock-start= で入力欄を開きます。Enter で
+=~/org/inbox.org= の =Tasks= に日時付きの TODO を登録します。
+=M-x org-capture-dock-toggle= で表示を切り替えます。
+
+#+begin_src emacs-lisp
+  (use-package org-capture-dock
+    :ensure nil
+    :if (file-readable-p "~/Projects/org-capture-dock/org-capture-dock.el")
+    :load-path "~/Projects/org-capture-dock"
+    :commands (org-capture-dock-start org-capture-dock-stop
+               org-capture-dock-toggle org-capture-dock-focus)
+    :custom (org-capture-dock-template-key "d")
+    :config
+    (add-to-list 'org-capture-templates
+                 '("d" "Dock task" entry
+                   (file+headline "~/org/inbox.org" "Tasks")
+                   "* TODO %i\n%U\n") t))
+#+end_src
+
+* Markdown の表示・プレビュー
+
+NonGNU ELPA の =markdown-mode= を導入し、Markdown ファイルを GitHub Flavored
+Markdown のモードで開きます。見出しやコードなどを色分けし、長い行は画面幅で
+折り返します。=C-c C-c l= で Emacs 内のライブプレビューを切り替えます。
+入力が 0.8 秒ほど止まるとプレビューが更新されます。未保存の変更も表示され、
+プレビューのために元ファイルを自動保存することはありません。
+プレビュー用 HTML は =.emacs.d/tmp/= に一時ファイルとして作成し、
+プレビュー終了時に削除します。相対パスのリンクや画像は元ファイルの場所を基準にします。
+[[https://github.com/kn66/commonmark-gfm.el][commonmark-gfm.el]] を =package-vc= で導入し、
+外部の Markdown 変換コマンドを使わずに GFM を HTML に変換します。
+Mermaid のコードブロックは PATH 上の Mermaid CLI (=mmdc=) で SVG に変換するため、
+JavaScript を実行しない Emacs 内のプレビューでも表示できます。CLI とその Chromium が必要です。
+初回や図の変更後は変換に時間がかかる場合があります。変換結果はキャッシュされます。
+未導入の環境では起動時にリポジトリから取得します。
+
+#+begin_src emacs-lisp
+  (use-package commonmark-gfm
+    :ensure nil
+    :vc (:url "https://github.com/kn66/commonmark-gfm.el" :rev :newest)
+    :defer t)
+
+  (use-package markdown-mode
+    :ensure t
+    :pin nongnu
+    :mode ("\\.\\(md\\|markdown\\|mkd\\|mdown\\|mkdn\\|mdwn\\)\\'" . gfm-mode)
+    :hook (markdown-mode . visual-line-mode)
+    :custom
+    (markdown-command #'commonmark-gfm-markdown-command)
+    (markdown-command-needs-filename nil)
+    :config
+    (require 'commonmark-gfm)
+    (setq commonmark-gfm-html-include-default-css t
+          commonmark-gfm-html-render-mermaid-with-cli t)
+    (defvar-local my-markdown-preview-file nil
+      "このバッファのライブプレビュー用一時 HTML ファイル。")
+    (defun my-markdown-preview-file-name ()
+      "Emacs の一時ディレクトリにプレビュー用ファイルを作る。"
+      (when buffer-file-name
+        (or my-markdown-preview-file
+            (let ((directory (locate-user-emacs-file "tmp/")))
+              (make-directory directory t)
+              (setq my-markdown-preview-file
+                    (make-temp-file (expand-file-name "markdown-preview-" directory)
+                                    nil ".html"))))))
+    (advice-add 'markdown-live-preview-get-filename :override
+                #'my-markdown-preview-file-name)
+    (defun my-markdown-preview-forget-file (&rest _)
+      "次回のプレビューでは新しい一時ファイルを使う。"
+      (setq my-markdown-preview-file nil))
+    (advice-add 'markdown-live-preview-remove :after
+                #'my-markdown-preview-forget-file)
+    (defun my-markdown-preview-export-without-saving (original &optional output-file)
+      "ライブプレビュー時は元バッファを保存せず OUTPUT-FILE を作る。"
+      (if (not markdown-live-preview-currently-exporting)
+          (funcall original output-file)
+        (require 'url-util)
+        (let* ((directory (file-name-directory (expand-file-name buffer-file-name)))
+              (path (url-hexify-string directory
+                                        (append url-unreserved-chars '(?/ ?:))))
+              (base-url (concat (if (string-prefix-p "/" path) "file://" "file:///")
+                                path))
+              (markdown-xhtml-header-content
+               (concat markdown-xhtml-header-content
+                       "\n<base href=\"" base-url "\" />\n"))
+              (markdown-coding-system 'utf-8)
+              (coding-system-for-read 'utf-8-unix)
+              (coding-system-for-write 'utf-8-unix)
+              (output-buffer (generate-new-buffer " *markdown-preview-html*"))
+              (deactivate-mark nil)
+              (mark-active nil))
+          (unwind-protect
+              (progn
+                (run-hooks 'markdown-before-export-hook)
+                (markdown-standalone (buffer-name output-buffer))
+                (with-current-buffer output-buffer
+                  (run-hooks 'markdown-after-export-hook)
+                  (let ((coding-system-for-write 'utf-8))
+                    (write-region (point-min) (point-max) output-file nil 'silent)))
+                output-file)
+            (kill-buffer output-buffer)))))
+    (advice-add 'markdown-export :around
+                #'my-markdown-preview-export-without-saving)
+    (defvar-local my-markdown-preview-timer nil
+      "このバッファのプレビュー更新待ちタイマー。")
+    (defun my-markdown-preview-cancel-timer ()
+      "保留中のプレビュー更新を取り消す。"
+      (when (timerp my-markdown-preview-timer)
+        (cancel-timer my-markdown-preview-timer))
+      (setq my-markdown-preview-timer nil))
+    (defun my-markdown-preview-update (buffer)
+      "BUFFER のライブプレビューを更新する。"
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer
+          (setq my-markdown-preview-timer nil)
+          (when (and markdown-live-preview-mode
+                     (buffer-live-p markdown-live-preview-buffer))
+            (condition-case err
+                (markdown-live-preview-export)
+              (error (message "Markdown プレビュー: %s"
+                              (error-message-string err))))))))
+    (defun my-markdown-preview-schedule (&rest _)
+      "入力が落ち着いてからプレビューを更新する。"
+      (my-markdown-preview-cancel-timer)
+      (setq my-markdown-preview-timer
+            (run-with-idle-timer 0.8 nil #'my-markdown-preview-update
+                                 (current-buffer))))
+    (defun my-markdown-preview-manage-updates ()
+      "ライブプレビューの開始・終了に合わせて自動更新を切り替える。"
+      (if markdown-live-preview-mode
+          (progn
+            (add-hook 'after-change-functions #'my-markdown-preview-schedule nil t)
+            (add-hook 'after-save-hook #'my-markdown-preview-cancel-timer nil t)
+            (add-hook 'kill-buffer-hook #'my-markdown-preview-cancel-timer nil t))
+        (remove-hook 'after-change-functions #'my-markdown-preview-schedule t)
+        (remove-hook 'after-save-hook #'my-markdown-preview-cancel-timer t)
+        (remove-hook 'kill-buffer-hook #'my-markdown-preview-cancel-timer t)
+        (my-markdown-preview-cancel-timer)))
+    (add-hook 'markdown-live-preview-mode-hook #'my-markdown-preview-manage-updates))
+#+end_src
+
 * Denote によるノート管理
 
 GNU ELPA の =denote= を導入し、ユーザーフォルダーの =Documents/notes/= にノートを保存します。
@@ -688,10 +1078,6 @@ GNU ELPA の =denote= を導入し、ユーザーフォルダーの =Documents/n
            ("C-c n b" . denote-backlinks)
            ("C-c n d" . denote-dired)
            ("C-c n g" . denote-grep))
-    :custom
-    (denote-directory
-     (expand-file-name "Documents/notes/"
-                       (or (getenv "USERPROFILE") (getenv "HOME"))))
     :config
     (denote-rename-buffer-mode +1))
 #+end_src
@@ -876,9 +1262,12 @@ MELPA からインストールします。
            ("C-+" . expreg-contract)))
 #+end_src
 
-* Nucleo による補完候補の照合
+* Nucleo による補完とインクリメンタル検索
 
-MELPA から =nucleo-completion= をインストールし、
+未導入の場合は [[https://github.com/kn66/nucleo-completion.el][公式リポジトリ]]の既定ブランチの最新コミットを =package-vc= で取得します。
+MELPA 版がある環境では、=M-x package-delete= で MELPA 版を削除してから Emacs を再起動すると VC 版が入ります。
+導入後は =M-x package-vc-upgrade RET nucleo-completion RET= で更新し、Emacs を再起動して反映します。
+
 通常の補完では =nucleo= を優先し、=basic= をフォールバックとして使います。
 =nucleo-completion-ensure-module= で Rust モジュールを準備します。
 利用可能なモジュールがない場合は、パッケージが対応する配布済みモジュールを取得します。
@@ -887,16 +1276,21 @@ MELPA から =nucleo-completion= をインストールし、
 この補完設定には外部の =cmigemo= は不要です。
 大文字・小文字を区別しない既存設定をそのまま使用します。
 Nucleo のスコアが同点の候補は、ミニバッファの入力履歴、または
-Corfu の選択履歴で新しいものを優先します。履歴でも同順位なら
-アルファベット順に並べます。スコアが異なる候補の順序は維持します。
+Corfu の選択履歴で新しいものを優先します。履歴でも同順位なら短い候補を先に並べ、
+長さも同じならアルファベット順に並べます。
+スコア帯に応じた候補のハイライトを有効にします。
 
 カテゴリ別の照合方式も同様に調整しますが、候補取得を担当する
 =external= スタイルと、それ以外のカテゴリ設定は維持します。
 
+起動時に =nucleo-completion-isearch-mode= を有効にします。
+通常の =C-s= / =C-r= で日本語の読みをローマ字で入力して検索できます。
+例えば =kensaku= で「検索」が見つかります。
+
 #+begin_src emacs-lisp
   (use-package nucleo-completion
-    :ensure t
-    :pin melpa
+    :ensure nil
+    :vc (:url "https://github.com/kn66/nucleo-completion.el.git" :rev :newest)
     :demand t
     :preface
     (defun my-nucleo-completion-category-defaults (categories)
@@ -913,97 +1307,85 @@ Corfu の選択履歴で新しいものを優先します。履歴でも同順�
     :custom
     (completion-styles '(nucleo basic))
     (nucleo-completion-languages '(japanese))
+    (nucleo-completion-highlight-score-bands t)
     (nucleo-completion-sort-ties-by-history t)
+    (nucleo-completion-sort-ties-by-length t)
     (nucleo-completion-sort-ties-alphabetically t)
     :config
     (nucleo-completion-ensure-module)
+    (nucleo-completion-isearch-mode +1)
     (setq completion-category-defaults
           (my-nucleo-completion-category-defaults completion-category-defaults)))
 #+end_src
 
-* Migemo によるインクリメンタル検索
+* Avy で画面内の文字や行へ移動する
 
-[[https://github.com/emacs-jp/migemo][migemo.el]] と =cmigemo= を使い、=C-s= / =C-r= の通常の Isearch で
-ローマ字から日本語を検索します。Isearch 中の =M-m= で Migemo を切り替えられます。
-補完候補の照合は引き続き Nucleo が担当します。
-
-Scoop の =cmigemo= に含まれる UTF-8 辞書を使います。Fedora では
-標準的な辞書の配置も探し、=cmigemo= と辞書がある場合だけ有効にします。
+[[https://github.com/abo-abo/avy][Avy]] を GNU ELPA から導入し、コマンドの実行時に読み込みます。
+=F8= で文字列を入力し、入力を止めると表示されるラベルで移動先を選びます。
+=F9= では画面内の行をラベルで選びます。候補が一つなら直接移動します。
+同じ操作はそれぞれ =M-g j= と =M-g a= でも実行できます。
+候補を選ぶ間は周囲の文字を薄くし、ラベルを太字にします。最初に押す文字は黄色の背景で目立たせます。
+文字列の入力中は一致箇所を水色の背景と下線で示します。
+=C-g= で中止できます。候補の表示範囲や入力待ち時間は Avy の既定値を使います。
 
 #+begin_src emacs-lisp
-  (defvar my-migemo-dictionary
-    (let ((scoop-dictionary
-           (when-let* ((profile (getenv "USERPROFILE")))
-             (expand-file-name
-              "scoop/apps/cmigemo/current/cmigemo-mingw64/share/migemo/utf-8/migemo-dict"
-              profile))))
-      (cond ((and scoop-dictionary (file-readable-p scoop-dictionary))
-             scoop-dictionary)
-            ((file-readable-p "/usr/share/migemo/utf-8/migemo-dict")
-             "/usr/share/migemo/utf-8/migemo-dict")
-            ((file-readable-p "/usr/share/cmigemo/utf-8/migemo-dict")
-             "/usr/share/cmigemo/utf-8/migemo-dict")))
-    "UTF-8 dictionary used by cmigemo for Isearch.")
-
-  (use-package migemo
+  (use-package avy
     :ensure t
-    :pin melpa
-    :if (and (executable-find "cmigemo") my-migemo-dictionary)
-    :demand t
+    :pin gnu
+    :bind (("<f8>" . avy-goto-char-timer)
+           ("<f9>" . avy-goto-line)
+           ("M-g j" . avy-goto-char-timer)
+           ("M-g a" . avy-goto-line))
     :custom
-    (migemo-command "cmigemo")
-    (migemo-options '("-q" "--emacs"))
-    (migemo-dictionary my-migemo-dictionary)
-    (migemo-user-dictionary nil)
-    (migemo-regex-dictionary nil)
-    (migemo-coding-system 'utf-8-unix)
+    (avy-background t)
     :config
-    (migemo-init))
+    (custom-theme-set-faces
+     'user
+     '(avy-lead-face
+       ((t (:inherit nil :foreground "#17212b" :background "#ffcc00" :weight bold))))
+     '(avy-lead-face-0
+       ((t (:inherit avy-lead-face :background "#fbad67"))))
+     '(avy-lead-face-1
+       ((t (:inherit avy-lead-face :background "#d3dce4"))))
+     '(avy-lead-face-2
+       ((t (:inherit avy-lead-face :background "#e5bdff"))))
+     '(avy-background-face
+       ((((background dark)) (:inherit nil :foreground "#69777e"))
+        (t (:inherit nil :foreground "#959183"))))
+     '(avy-goto-char-timer-face
+       ((t (:inherit nil :foreground "#17212b" :background "#b6e5ff" :underline t))))))
 #+end_src
 
 * ミニバッファの縦型補完
 
-Vertico でミニバッファの補完候補を縦に並べて選択します。
-ファイル名の補完では =RET= でディレクトリに入り、=DEL= で親ディレクトリに戻れます。
-=M-q= / =C-q= で候補を素早く挿入 / 確定し、=M-R= で直前の補完を再開します。
-補完中は =M-B= / =M-G= / =M-V= などで表示形式を一時的に切り替えられます。
-拡張機能は Vertico 本体に同梱されており、別途インストールは不要です。
+Emacs 組み込みの =fido-vertical-mode= で、ミニバッファの補完候補を分類見出しなしで縦に表示します。
+=C-n= / =C-p= または上下の矢印で候補を選び、=RET= で確定します。
+ファイル名の補完では =RET= で選択したディレクトリに入り、パス末尾の =/= に続けて =DEL= を押すと親ディレクトリに戻れます。
+候補の照合には Nucleo と basic を使い、各コマンドやカテゴリの補完設定も引き継ぎます。
+=C-.= には Embark の操作メニューを割り当てます。
 
 #+begin_src emacs-lisp
-  (use-package vertico
-    :ensure t
-    :pin gnu
-    :demand t
-    :config
-    (vertico-mode +1))
-
-  (use-package vertico-directory
+  (use-package icomplete
     :ensure nil
-    :after vertico
-    :demand t)
-
-  (use-package vertico-multiform
-    :ensure nil
-    :after (vertico vertico-directory)
     :demand t
     :custom
-    (vertico-multiform-categories
-     '((file (:keymap . vertico-directory-map))))
+    (icomplete-in-buffer nil)
     :config
-    (vertico-multiform-mode +1))
-
-  (use-package vertico-quick
-    :ensure nil
-    :after vertico
-    :bind (:map vertico-map
-                ("M-q" . vertico-quick-insert)
-                ("C-q" . vertico-quick-exit)))
-
-  (use-package vertico-repeat
-    :ensure nil
-    :after vertico
-    :bind ("M-R" . vertico-repeat)
-    :hook (minibuffer-setup . vertico-repeat-save))
+    (defun my-fido-keep-completion-styles (setup)
+      "Run Fido's SETUP while keeping the caller's completion styles."
+      (if (and icomplete-mode (icomplete-simple-completing-p))
+          (let ((styles completion-styles)
+                (category-defaults completion-category-defaults))
+            (funcall setup)
+            (setq-local completion-styles styles
+                        completion-category-defaults category-defaults
+                        completions-group nil))
+        (funcall setup)))
+    (advice-add 'icomplete--fido-mode-setup :around #'my-fido-keep-completion-styles)
+    ;; Let the global Embark binding take precedence in both Emacs 30 and 31.
+    (keymap-unset icomplete-minibuffer-map "C-.")
+    (keymap-unset icomplete-fido-mode-map "C-.")
+    (fido-vertical-mode +1))
 #+end_src
 
 * バッファ内の補完
@@ -1013,7 +1395,7 @@ Vertico でミニバッファの補完候補を縦に並べて選択します。
 候補は最大12件、幅は24〜80文字で表示し、一覧の端から次へ進むと循環します。
 先頭候補を自動選択し、=RET= で確定します。候補のプレビューは無効にします。
 候補の照合には既存の Nucleo と basic を使います。
-ミニバッファでは Vertico を使います。
+ミニバッファでは =fido-vertical-mode= を使います。
 Emacs 30 のポップアップは GUI で利用でき、端末では標準の補完表示にフォールバックします。
 [[https://github.com/minad/corfu#readme][Emacs 31 では端末の子フレームにも対応]]しており、同じ設定で端末にもポップアップを表示できます。
 既存の =global-completion-preview-mode= は表示が重複するため無効にします。
@@ -1022,9 +1404,10 @@ Emacs 30 のポップアップは GUI で利用でき、端末では標準の補
 
 | キー | 操作 |
 |------+------|
-| =C-n= / =M-n= / 下矢印 | 次の候補 |
-| =C-p= / =M-p= / 上矢印 / =Shift-TAB= | 前の候補 |
-| =TAB= | Copilot の提案があれば確定。なければ共通部分や選択中の候補を補完 |
+| =C-n= / 下矢印 | 次の候補 |
+| =C-p= / 上矢印 / =Shift-TAB= | 前の候補 |
+| =M-n= / =M-p= | Copilot の提案があればその切り替え、なければ一覧の次 / 前の候補 |
+| =TAB= | 共通部分や選択中の候補を補完 |
 | =RET= | 選択した候補を確定 |
 | =M-q= | 候補に表示された短いキーを入力して直接確定 |
 | =M-h= / =M-g= | 候補の説明 / 定義位置を表示 |
@@ -1056,6 +1439,8 @@ Emacs 30 のポップアップは GUI で利用でき、端末では標準の補
     (corfu-preview-current nil)
     (corfu-preselect 'first)
     :config
+    (dolist (command '(copilot-next-completion copilot-previous-completion))
+      (add-to-list 'corfu-continue-commands command))
     (global-completion-preview-mode -1)
     (global-corfu-mode +1))
 #+end_src
@@ -1181,13 +1566,10 @@ Emacs 31.1 以上で MELPA 版へ移行する場合は、=M-x package-delete= �
 * GitHub Copilot による入力補助
 
 [[https://github.com/copilot-emacs/copilot.el][copilot.el]] を MELPA から導入し、プログラミング用および文章用バッファで
-提案を表示します。=TAB= で提案全体、=C-TAB= または =C-c C-f= で次の単語を確定します。
-Corfu の候補一覧と同時に表示されている場合も、=TAB= は Copilot の確定を優先します。
-Corfu の候補は =C-n= / =C-p= または上下キーで選び、=RET= で確定します。
-候補を移動している間も Copilot の提案を残すため、見比べてから =TAB= で採用できます。
-Copilot の提案がないときの =TAB= は通常の字下げや補完を行います。
-=M-n= / =M-p= は Corfu の一覧表示中は Corfu の候補移動、それ以外は Copilot の提案切り替えに使います。
-従来の =C-c TAB=、=C-c M-n= / =C-c M-p= も引き続き使えます。
+提案を表示します。=C-c TAB= で提案全体、=C-c C-f= または =C-TAB= で次の単語を採用します。
+=TAB= は通常の字下げや補完に使い、Corfu の一覧表示中は Corfu の補完を進めます。
+両方が表示されているときは =C-n= / =C-p= で Corfu の候補を選び、=RET= で確定します。
+=M-n= / =M-p= は Copilot の提案を切り替えます。=C-c M-n= / =C-c M-p= でも切り替えられます。
 初回は =M-x copilot-install-server= と =M-x copilot-login= を実行し、
 GitHub Copilot にサインインしてください。
 
@@ -1208,25 +1590,18 @@ Lisp から別バッファを編集する場合も変更前に切り替えます
     :hook ((prog-mode . copilot-mode)
            (text-mode . copilot-mode))
     :bind (:map copilot-completion-map
-                ("TAB" . copilot-accept-completion)
-                ("<tab>" . copilot-accept-completion)
+                ("M-n" . copilot-next-completion)
+                ("M-p" . copilot-previous-completion)
                 ("C-c TAB" . copilot-accept-completion)
                 ("C-c <tab>" . copilot-accept-completion)
                 ("C-c C-f" . copilot-accept-completion-by-word)
                 ("C-c M-n" . copilot-next-completion)
                 ("C-c M-p" . copilot-previous-completion))
     :config
+    (keymap-unset copilot-completion-map "TAB")
+    (keymap-unset copilot-completion-map "<tab>")
     (dolist (command '(corfu-next corfu-previous))
       (add-to-list 'copilot-clear-overlay-ignore-commands command))
-
-    ;; Let Corfu handle candidate navigation while its completion is active.
-    (dolist (binding '(("M-n" . copilot-next-completion)
-                       ("M-p" . copilot-previous-completion)))
-      (keymap-set copilot-completion-map (car binding)
-                  `(menu-item "" ,(cdr binding)
-                              :filter (lambda (command)
-                                        (unless (bound-and-true-p completion-in-region-mode)
-                                          command)))))
 
     (defvar my-copilot-indirect-switching nil
       "Non-nil while transferring Copilot between buffers sharing text.")
@@ -1441,6 +1816,169 @@ Lisp から別バッファを編集する場合も変更前に切り替えます
                 #'my-copilot-indirect-before-command))
 #+end_src
 
+* Gnus のメール一覧と未完了メールの表示
+
+=nnml= のメールは送信日時の古い順に並べ、返信にも =差出人 -> 宛先= と件名を表示します。
+宛先は =To= の先頭を表示し、複数ある場合は =+2= のように残りの人数を添えます。
+古いメールで宛先が表示されない場合は、グループ一覧から =^= でサーバー一覧を開き、
+対象の =nnml= サーバーで =g= を押すと、一覧用の索引を再生成できます。
+返信元を確認するときは、一覧で =T T= を押すと件名の左に枝が出ます。
+もう一度 =T T= を押すと、選んだメールにカーソルを置いたまま日付順に戻ります。
+
+グループ一覧の =nnvirtual:すべてのメール= を開くと、各 =nnml= グループにある
+今日を含む直近30日間の既読・未読メールを、保存先を添えてまとめて表示します。
+日数は =M-x customize-option RET my-gnus-all-mail-days= で変更できます。
+全期間を探すときは、グループ一覧に戻って =C-u RET= で開きます。件名で絞るには =/ s=、
+差出人で絞るには =/ a=、直前の絞り込みを戻すには =/ w= を使います。
+
+=nnml:bogus= に残っている未完了メールを、既読・未読に関係なく全件表示します。
+200件を超えた場合も件数を確認せず読み込み、古いメールを一覧に残します。
+他のグループは既存の表示設定を使います。
+
+#+begin_src emacs-lisp
+  (defconst my-gnus-all-mail-group "nnvirtual:すべてのメール")
+
+  (defcustom my-gnus-all-mail-days 30
+    "Number of calendar days to include in the combined mail summary."
+    :type '(restricted-sexp :match-alternatives (pos-int-p))
+    :group 'gnus-summary)
+
+  (defvar my-gnus-all-mail-overview-cache (make-hash-table :test #'equal))
+
+  (defun my-gnus-recent-nov-articles (start end)
+    "Collect source article numbers with NOV dates in [START, END)."
+    (goto-char (point-min))
+    (let (articles)
+      (while (re-search-forward
+              (rx bol (group (+ digit)) "\t" (* (not (any "\t\n"))) "\t"
+                  (* (not (any "\t\n"))) "\t" (group (+ (not (any "\t\n")))))
+              nil t)
+        (let ((number (string-to-number (match-string 1)))
+              (date (safe-date-to-time (match-string 2))))
+          (when (and (not (time-less-p date start)) (time-less-p date end))
+            (push number articles))))
+      articles))
+
+  (defun my-gnus-recent-source-articles (group start end)
+    "Read dates from GROUP's overview, or from headers if it has no overview."
+    (unless (gnus-request-group group t)
+      (error "Gnus could not open %s" group))
+    (let* ((file (nnml-group-pathname (gnus-group-real-name group) nnml-nov-file-name))
+           (attrs (unless (or gnus-nov-is-evil nnml-nov-is-evil) (file-attributes file))))
+      (if attrs
+          (let ((stamp (list start end (file-attribute-size attrs)
+                             (file-attribute-modification-time attrs)))
+                (cached (gethash file my-gnus-all-mail-overview-cache)))
+            (unless (equal stamp (car cached))
+              (setq cached (cons stamp (with-temp-buffer
+                                         (nnheader-insert-file-contents file)
+                                         (my-gnus-recent-nov-articles start end))))
+              (puthash file cached my-gnus-all-mail-overview-cache))
+            (cdr cached))
+        (let ((articles (range-uncompress (gnus-active group))))
+          (pcase (gnus-retrieve-headers articles group)
+            ('headers (nnvirtual-convert-headers))
+            ('nov nil)
+            (_ (error "Gnus could not read headers from %s" group)))
+          (with-current-buffer nntp-server-buffer
+            (my-gnus-recent-nov-articles start end))))))
+
+  (defun my-gnus-all-mail-articles (_group articles)
+    "Select recent virtual article numbers before fetching summary headers."
+    (if current-prefix-arg
+        articles
+      (let* ((today (decode-time))
+             (day (decoded-time-day today))
+             (month (decoded-time-month today))
+             (year (decoded-time-year today))
+             (start (encode-time 0 0 0 (- (1+ day) my-gnus-all-mail-days) month year))
+             (end (encode-time 0 0 0 (1+ day) month year))
+             recent)
+        ;; The mapping contains only component groups with an active range.
+        (seq-doseq (offset nnvirtual-mapping-offsets)
+          (let ((group (car offset)))
+            (dolist (source (my-gnus-recent-source-articles group start end))
+              (when-let* ((number (nnvirtual-reverse-map-article group source)))
+                (push number recent)))))
+        (setq recent (gnus-sorted-intersection articles (sort recent #'<)))
+        ;; Gnus computed this before calling the selection hook.  Keep unread
+        ;; articles outside the window unread on exit from the virtual group.
+        (setq gnus-newsgroup-unselected
+              (gnus-sorted-union gnus-newsgroup-unselected
+                                 (gnus-sorted-difference gnus-newsgroup-unreads recent)))
+        (unless recent
+          (message "直近%d日間のメールはありません。全期間を開くには C-u RET" my-gnus-all-mail-days))
+        recent)))
+
+  (defun my-gnus-register-all-mail ()
+    "Make the combined mail group available in the group buffer."
+    (when (and (not (gnus-group-entry my-gnus-all-mail-group))
+               (seq-some (lambda (name) (string-match-p "^nnml[+:]" name))
+                         gnus-group-list))
+      (gnus-subscribe-group my-gnus-all-mail-group nil '(nnvirtual "^nnml[+:]"))
+      (gnus-group-set-parameter my-gnus-all-mail-group 'visible t)
+      (gnus-group-update-group my-gnus-all-mail-group)))
+
+  (defun gnus-user-format-function-m (header)
+    "Show the source nnml group from the Xref supplied by nnvirtual."
+    (let ((xref (mail-header-xref header)))
+      (if (and xref (string-match "\\(?:\\`\\| \\)\\(nnml[+:].*?\\):[0-9]+\\(?: \\|\\'\\)" xref))
+          (gnus-group-real-name (match-string 1 xref))
+        "")))
+
+  (defun gnus-user-format-function-recipient (header)
+    "Show the first To recipient and the number of additional recipients."
+    (let ((recipients (seq-remove #'string-blank-p
+                                  (mail-header-parse-addresses
+                                   (gnus-extra-header 'To header) t))))
+      (if recipients
+          (pcase-let* ((`(,name ,address)
+                        (funcall gnus-extract-address-components
+                                 (string-trim (car recipients))))
+                       (label (string-clean-whitespace
+                               (funcall gnus-decode-encoded-address-function
+                                        (or name address))))
+                       (suffix (if (cdr recipients)
+                                   (format " +%d" (1- (length recipients)))
+                                 "")))
+            (concat (truncate-string-to-width label (- 24 (length suffix)) nil nil "…")
+                    suffix))
+        "（宛先不明）")))
+
+  (defun my-gnus-mail-summary-setup ()
+    "Show nnml messages by date and draw reply branches in threaded view."
+    (when (or (equal gnus-newsgroup-name my-gnus-all-mail-group)
+              (string-match-p "^nnml[+:]" (or gnus-newsgroup-name "")))
+      (setq-local gnus-show-threads nil
+                  gnus-article-sort-functions
+                  '(gnus-article-sort-by-number gnus-article-sort-by-date)
+                  gnus-user-date-format-alist '((t . "%Y-%m-%d %H:%M"))
+                  gnus-summary-line-format
+                  (concat "%U%R%z %&user-date;  %-20,20n -> %-24u&recipient;  "
+                          (when (equal gnus-newsgroup-name my-gnus-all-mail-group)
+                            "[%um] ")
+                          "%*%B%S\n")
+                  gnus-sum-thread-tree-vertical "│ "
+                  gnus-sum-thread-tree-leaf-with-other "├─ "
+                  gnus-sum-thread-tree-single-leaf "└─ ")))
+
+  (use-package gnus
+    :ensure nil
+    :defer t
+    :hook ((gnus-summary-mode . my-gnus-mail-summary-setup)
+           (gnus-started . my-gnus-register-all-mail))
+    :config
+    (add-to-list 'gnus-parameters
+                 (list (concat "\\`" (regexp-quote my-gnus-all-mail-group) "\\'")
+                       '(display . all) '(gnus-large-newsgroup nil)
+                       '(gnus-fetch-old-headers nil)
+                       '(gnus-alter-articles-to-read-function #'my-gnus-all-mail-articles)))
+    (add-to-list 'gnus-parameters
+                 '("^nnml:bogus$"
+                   (display . all)
+                   (gnus-large-newsgroup nil))))
+#+end_src
+
 * Gnus の新着メール通知
 
 現在の =nnml= と =mail-sources= による受信時に、新着件数をまとめて通知します。
@@ -1448,8 +1986,8 @@ Windows の GUI Emacs では標準のトレイ通知、Fedora では D-Bus 経�
 デスクトップ通知を使います。Fedora は D-Bus 対応の Emacs と、ログイン中の
 デスクトップ通知サービスが必要です。
 
-=.gnus= の既存の =gnus-demon-scan-mail= が10分間隔で受信するため、
-通知もその受信時に出ます。Gnus を起動したままにしてください。
+=.gnus= の既存の定期受信を、受信後にグループ一覧も更新する処理に切り替えます。
+受信間隔は既存の設定（現在は10分）を引き継ぎます。Gnus を起動したままにしてください。
 手動で受信した場合も通知します。保存済みの未読メールでは通知せず、
 今回新たに取り込んだメールだけを対象にします。=spam= グループは除外します。
 通知には件数だけを表示します。
@@ -1459,6 +1997,17 @@ Windows の GUI Emacs では標準のトレイ通知、Fedora では D-Bus 経�
 通知に失敗した場合は =*Messages*= に理由を表示します。
 
 #+begin_src emacs-lisp
+  (defun my-gnus-update-groups-after-start ()
+    "Replace the mail-only demon with a group refresh at the same interval."
+    (when-let* ((handler (and (boundp 'gnus-demon-handlers)
+                             (assq 'gnus-demon-scan-mail gnus-demon-handlers))))
+      (let ((interval (nth 1 handler))
+            (idle (nth 2 handler)))
+        (gnus-demon-remove-handler 'gnus-demon-scan-mail t)
+        (gnus-demon-add-handler 'gnus-demon-scan-news interval idle))))
+
+  (add-hook 'gnus-started-hook #'my-gnus-update-groups-after-start)
+
   (use-package nnmail
     :ensure nil
     :defer t
@@ -1615,13 +2164,14 @@ GNU ELPA の BBDB を Gnus と Message に接続します。既存の =bbdb= フ
 * Consult による検索と移動
 
 [[https://github.com/minad/consult#use-package-example][Consult README の use-package 設定例]]に沿って、GNU ELPA から導入します。
-Vertico による候補表示と Nucleo による照合を利用します。
+=fido-vertical-mode= による候補表示と Nucleo による照合を利用します。
 キー割り当てからコマンドを遅延読み込みし、レジスタと xref の連携は
 =:init= で起動時から有効にします。
 
 ** キー割り当て
 
-README の設定例と同じキーを使用します。主な操作は次のとおりです。
+README の設定例を基本に、ファイル名検索は fd、本文検索は ripgrep に揃えます。
+主な操作は次のとおりです。
 
 - =C-c M-x=: 現在のモードのコマンド、=C-c h=: 履歴、=C-c k=: キーボードマクロを選択します。
 - =C-c m=: man ページ、=C-c i=: Info マニュアルを検索します。
@@ -1634,9 +2184,12 @@ README の設定例と同じキーを使用します。主な操作は次のと�
 - =M-g g= / =M-g M-g=: 行番号、=M-g i= / =M-g I=: 現在／複数バッファの Imenu へ移動します。
 - =M-g e= / =M-g r= / =M-g f=: コンパイルエラー・Grep の一致・Flymake 診断へ移動します。
 - =M-g o= / =M-g m= / =M-g k=: アウトライン・マーク・グローバルマークへ移動します。
-- =M-s d= / =M-s c=: find / locate でファイルを探します。
-- =M-s g= / =M-s G= / =M-s r=: grep / git grep / ripgrep で
-  プロジェクト内（プロジェクト外では現在のディレクトリ）を検索します。
+- =M-s d= / =M-s c=: fd / locate でファイルを探します。
+- =M-s g= は =consult-ripgrep=、=M-s G= は =consult-git-grep= で本文を検索します。
+  検索範囲はいずれも
+  プロジェクト内（プロジェクト外では現在のディレクトリ）です。
+- =M-s r=: 現在のディレクトリ以下を、サブディレクトリも含めて ripgrep で検索します。
+  起点はバッファの =default-directory= とし、プロジェクトルートへは移動しません。
 - =M-s l= / =M-s L=: 現在／複数バッファの行を検索します。
 - =M-s k= / =M-s u=: 一致する行だけを残す／一時的に表示します。
   =M-s k= はバッファの内容を変更します。
@@ -1658,23 +2211,33 @@ xref による参照・定義の候補も Consult で選択します。
 
 ** 外部コマンドと検索式
 
-=M-s r= は =rg=、=M-s d= は =find=、=M-s c= は =locate= と検索用データベース、
+=M-s g= / =M-s r= は =rg=、=M-s d= は =fd=、=M-s c= は =locate= と検索用データベース、
 =C-c m= は =man= の外部コマンドを使用します。
+
+=fd= と =rg= は標準で =.gitignore= と =.ignore= の除外ルールを尊重します。
+Git プロジェクトでは =.gitignore= に =node_modules/= を記載しておくと、
+依存ライブラリを検索対象から外せます。Git 管理の対象を変えずに検索だけで除外する場合や、
+Git 管理外のディレクトリでは =.ignore= に記載します。
+=node_modules= という名前だけで自動的に除外されるわけではありません。
+
 grep 系コマンドでは =#検索式#絞り込み= の前半を外部コマンドへ渡し、
 後半を Nucleo で照合します。日本語の Migemo 照合はこの後半や
 =consult-line= などの Emacs 内の候補に対して働きます。
 
-=rg= のプロセス出力は UTF-8 に指定します。ファイル名の区切りに NUL を含む
+=fd= と =rg= のプロセス出力は UTF-8 に指定します。ファイル名の区切りに NUL を含む
 検索結果では文字コードの自動判定が働かず、日本語のファイル名や本文が
 =\343\201...= のように表示されることがあるためです。
 Windows で検索語を渡すときはシステムの文字コードを使い、日本語の引数が
-文字化けしないようにします。=consult-find= は Scoop の Git に同梱された
-GNU find がある場合にそれを使います。Windows 標準の =find.exe= は
+文字化けしないようにします。
+
+=M-x consult-find= は、任意の配置先の設定を優先します。未指定の場合は Scoop の Git に
+同梱された GNU find がある場合にそれを使います。Windows 標準の =find.exe= は
 別用途のコマンドであり、ファイル名検索には使えません。
 リモートディレクトリでは接続先の =find= を使います。
 
-Windows の =consult-grep= も、Scoop の Git に同梱された GNU grep がある場合に
-それを使い、UTF-8 の検索結果と日本語ファイル名を正しく受け取ります。
+Windows の =M-x consult-grep= やカレントディレクトリ用の grep 検索も、
+任意の配置先の設定を優先し、未指定の場合は Scoop の Git に同梱された GNU grep があれば
+それを使います。UTF-8 の検索結果と日本語ファイル名を正しく受け取ります。
 リモートディレクトリでは接続先の =grep= を使います。
 GNU grep には ripgrep の =--encoding= に相当する変換指定がないため、
 CP932 などを指定して検索するときは次の専用 ripgrep コマンドを使います。
@@ -1696,7 +2259,7 @@ Emacs の同名の形式と細部が異なる場合があります。
 
 選んだ文字コードはその検索だけに適用し、結果は UTF-8 で受け取ります。
 元ファイルは変更しません。UTF-8 と CP932 が混在する場合は、各文字コードで
-検索してください。通常の =M-s r= と =consult-ripgrep= の動作はそのままです。
+検索してください。この文字コード指定は =M-s g= / =M-s r= には影響しません。
 
 #+begin_src emacs-lisp
   (use-package consult
@@ -1704,6 +2267,12 @@ Emacs の同名の形式と細部が異なる場合があります。
     :pin gnu
     :preface
     (defvar consult-ripgrep-args)
+    (defun my-consult-ripgrep-from-current-directory ()
+      "Search recursively from `default-directory' instead of the project root."
+      (interactive)
+      (require 'consult)
+      (consult-ripgrep default-directory))
+
     (defvar my-consult-ripgrep-encoding 'utf-8
       "Last file encoding selected for ripgrep searches.")
 
@@ -1784,11 +2353,11 @@ Emacs の同名の形式と細部が異なる場合があります。
            ("M-g i" . consult-imenu)
            ("M-g I" . consult-imenu-multi)
            ;; Search
-           ("M-s d" . consult-find)
+           ("M-s d" . consult-fd)
            ("M-s c" . consult-locate)
-           ("M-s g" . consult-grep)
+           ("M-s g" . consult-ripgrep)
            ("M-s G" . consult-git-grep)
-           ("M-s r" . consult-ripgrep)
+           ("M-s r" . my-consult-ripgrep-from-current-directory)
            ("M-s l" . consult-line)
            ("M-s L" . consult-line-multi)
            ("M-s k" . consult-keep-lines)
@@ -1812,12 +2381,15 @@ Emacs の同名の形式と細部が異なる場合があります。
           xref-show-xrefs-function #'consult-xref
           xref-show-definitions-function #'consult-xref)
     :config
-    (modify-coding-system-alist
-     'process "\\(?:\\`\\|[/\\\\]\\)rg\\(?:\\.exe\\)?\\'"
-     (cons 'utf-8-unix
-           (if (eq system-type 'windows-nt) locale-coding-system 'utf-8-unix)))
+    (dolist (program '("fd" "fdfind" "rg"))
+      (modify-coding-system-alist
+       'process (concat "\\(?:\\`\\|[/\\\\]\\)" program "\\(?:\\.exe\\)?\\'")
+       (cons 'utf-8-unix
+             (if (eq system-type 'windows-nt) locale-coding-system 'utf-8-unix))))
     (when (eq system-type 'windows-nt)
-      (when-let* ((profile (getenv "USERPROFILE"))
+      (when-let* (((equal consult-find-args
+                         "find . -not ( -path */.[A-Za-z]* -prune )"))
+                  (profile (getenv "USERPROFILE"))
                   (find (expand-file-name "scoop/apps/git/current/usr/bin/find.exe"
                                           profile))
                   ((file-executable-p find)))
@@ -1846,6 +2418,7 @@ Emacs の同名の形式と細部が異なる場合があります。
     (consult-customize
      consult-theme :preview-key '(:debounce 0.2 any)
      consult-ripgrep my-consult-ripgrep-with-encoding
+     my-consult-ripgrep-from-current-directory
      consult-git-grep consult-grep consult-man
      consult-bookmark consult-recent-file consult-xref
      consult-source-bookmark consult-source-file-register
@@ -1857,10 +2430,12 @@ Emacs の同名の形式と細部が異なる場合があります。
 * Consult でディレクトリを選ぶ
 
 [[https://github.com/karthink/consult-dir][consult-dir]] を MELPA から導入し、=C-x C-d= で
-プロジェクトや最近開いたファイルの親ディレクトリを選んで Dired で開きます。
+プロジェクトや最近開いたファイルの親ディレクトリを選んで =consult-find= で検索します。
 最近使ったディレクトリの候補には、起動時に有効にしている =recentf-mode= の履歴を使います。
+さらに consult-dir で選んだディレクトリと Dired で開いたディレクトリを最大1000件記録し、
+ファイルを開いていなくても候補に表示します。この履歴は Savehist で次回起動時に復元します。
 ファイル名の補完中にも同じキーでディレクトリを切り替えられます。
-候補表示には Vertico と Consult を使います。
+候補表示には =fido-vertical-mode= と Consult を使います。
 
 #+begin_src emacs-lisp
   (use-package consult-dir
@@ -1869,17 +2444,42 @@ Emacs の同名の形式と細部が異なる場合があります。
     :bind (("C-x C-d" . consult-dir)
            :map minibuffer-local-map
            ("C-x C-d" . consult-dir))
-    :custom
-    (consult-dir-default-command #'consult-dir-dired)
+    :init
+    (defvar my-consult-dir-history nil
+      "consult-dir と Dired で選択したディレクトリの履歴。")
+    (put 'my-consult-dir-history 'history-length 1000)
+    (add-to-list 'savehist-additional-variables 'my-consult-dir-history)
+    (defun my-consult-dir-remember (directory)
+      "DIRECTORY を履歴に追加し、そのまま返す。"
+      (when (and (stringp directory) (not (string-empty-p directory)))
+        (let ((history-delete-duplicates t))
+          (add-to-history 'my-consult-dir-history
+                          (abbreviate-file-name
+                           (file-name-as-directory (expand-file-name directory)))
+                          1000)))
+      directory)
+    (defun my-consult-dir-remember-dired ()
+      "Dired で表示したディレクトリを履歴に追加する。"
+      (my-consult-dir-remember default-directory))
+    (add-hook 'dired-mode-hook #'my-consult-dir-remember-dired)
     :config
-    (add-to-list 'consult-dir-sources 'consult-dir--source-recentf t))
+    (defvar my-consult-dir--source-history
+      '(:name "Directory history"
+        :narrow ?h
+        :category file
+        :face consult-file
+        :items (lambda () my-consult-dir-history))
+      "選択したディレクトリの履歴を consult-dir の候補にする。")
+    (add-to-list 'consult-dir-sources 'consult-dir--source-recentf t)
+    (add-to-list 'consult-dir-sources 'my-consult-dir--source-history t)
+    (advice-add 'consult-dir--pick :filter-return #'my-consult-dir-remember))
 #+end_src
 
 * カレントディレクトリの検索と SQL 用の一覧変換
 
 バックアップにあった小さなコマンドを =lisp/my-editing-commands.el= にまとめます。
 =M-s R= で現在のディレクトリ以下を ripgrep、=M-s M-g= で grep 検索します。
-プロジェクト全体を検索する既存の =M-s r= / =M-s g= と使い分けられます。
+=M-s R= の検索範囲は =M-s r= と同じです。プロジェクト全体を検索する =M-s g= と使い分けられます。
 追加のパッケージは不要で、検索には既存の Consult と外部の =rg= / =grep= を使います。
 
 行ごとの値を選択して =M-x my-replace-region-with-in-clause= を実行すると、
@@ -1899,7 +2499,7 @@ Emacs の同名の形式と細部が異なる場合があります。
 
 [[https://github.com/minad/marginalia#configuration][Marginalia README]] に沿って GNU ELPA から導入し、
 ファイル情報やコマンドの説明などを補完候補に表示します。
-Vertico と組み合わせて使えます。ミニバッファの =M-A= で
+=fido-vertical-mode= と組み合わせて使えます。ミニバッファの =M-A= で
 注釈の詳細度を切り替えたり、注釈を非表示にしたりできます。
 
 #+begin_src emacs-lisp
@@ -1918,7 +2518,7 @@ Vertico と組み合わせて使えます。ミニバッファの =M-A= で
 =C-.= でミニバッファの選択候補やポイント上の対象に応じた操作を選び、
 =C-;= で対象の既定の操作を実行します。=C-h B= はキー割り当ての一覧です。
 =C-.= の後に =S= で候補を一覧バッファに集め、=E= で候補に適したモードへ
-書き出せます。Vertico の候補は追加設定なしで対象になります。
+書き出せます。=fido-vertical-mode= で選択した候補を操作の対象にできます。
 
 プレフィックスキーの後の =C-h= は補完付きのキー一覧を開きます。
 既存の which-key は、プレフィックス入力後に待ったときの案内を引き続き表示します。
@@ -1948,6 +2548,29 @@ Consult の検索結果を書き出せるようになり、候補一覧では対
     :hook (embark-collect-mode . consult-preview-at-point-mode))
 #+end_src
 
+* Grep の検索結果を編集する
+
+Emacs 31 では組み込みの =grep-edit-mode= を使います。追加パッケージは不要です。
+=M-s g= などで検索し、ミニバッファ内で =C-. E= を押して結果を Grep バッファへ書き出します。
+書き出したバッファで =e= （=grep-change-to-grep-edit-mode=）を押すと、
+一致行の本文を編集できます。ファイル名と行番号は編集できません。
+
+編集は元ファイルのバッファへ即時反映されます。=C-c C-c= で Grep モードへ戻りますが、
+ディスクへの保存は行いません。元ファイルのバッファで保存するか、=C-x s= で
+対象を確認しながら保存してください。編集終了時にまとめて反映する仕組みではありません。
+
+Grep は遅延読み込みし、編集コマンドがある場合だけ =e= を設定します。
+Emacs 30.2 では編集機能を追加せず、従来どおり検索と結果の書き出しを利用します。
+
+#+begin_src emacs-lisp
+  (use-package grep
+    :ensure nil
+    :defer t
+    :config
+    (when (fboundp 'grep-change-to-grep-edit-mode)
+      (keymap-set grep-mode-map "e" #'grep-change-to-grep-edit-mode)))
+#+end_src
+
 * 編集履歴を Vundo でたどる
 
 GNU ELPA の Vundo は、現在のバッファの編集履歴を木として表示します。
@@ -1966,7 +2589,6 @@ GNU ELPA の Vundo は、現在のバッファの編集履歴を木として表�
 
 GNU ELPA の diff-hl は、バージョン管理下のファイルで保存済みの変更を表示します。
 GUI ではフリンジを使用し、端末では既定のマージンへのフォールバックを使用します。
-Dired にもファイルの変更状態を表示し、Magit の更新後に表示を更新します。
 変更箇所の移動には =C-x v [= と =C-x v ]= を使えます。
 
 #+begin_src emacs-lisp
@@ -1975,7 +2597,6 @@ Dired にもファイルの変更状態を表示し、Magit の更新後に表�
     :pin gnu
     :demand t
     :hook
-    (dired-mode . diff-hl-dired-mode)
     (magit-post-refresh . diff-hl-magit-post-refresh)
     :config
     (global-diff-hl-mode 1))
@@ -2045,7 +2666,7 @@ camelCase などの語の境界を単語移動・編集で認識します。
     :demand t
     :config
     (repeat-mode +1)
-    (when (memq system-type '(windows-nt gnu/linux))
+    (when (or (eq system-type 'windows-nt) (fboundp 'pgtk-use-im-context))
       (setq repeat-exit-timeout 2)
       (advice-add 'repeat-exit :after #'my-ime-after-repeat-exit)))
 #+end_src
