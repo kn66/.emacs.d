@@ -4,6 +4,8 @@ auto-save-list/
 backups/
 bbdb
 benchmarks/
+bookmarks.eld
+bookmarks.eld~
 custom.el
 early-init.el
 early-init.md
