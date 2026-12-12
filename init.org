@@ -2708,8 +2708,8 @@ camelCase などの語の境界を単語移動・編集で認識します。
 
 * Emacs サーバー
 
-対話的に起動したときだけ =server-mode= を有効にし、=emacsclient= から
-起動済みの Emacs へファイルを渡せるようにします。
+対話的に起動したとき、同名のサーバーが動いていなければ =server-mode= を有効にします。
+デーモンなどがすでに起動している場合、=emacsclient= は引き続き既存のサーバーに接続します。
 バッチ実行ではサーバーを起動しません。
 
 #+begin_src emacs-lisp
@@ -2718,7 +2718,8 @@ camelCase などの語の境界を単語移動・編集で認識します。
     :if (not noninteractive)
     :demand t
     :config
-    (server-mode +1))
+    (unless (server-running-p server-name)
+      (server-mode +1)))
 #+end_src
 
 * Customize の保存値を読み込む
