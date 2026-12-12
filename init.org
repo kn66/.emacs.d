@@ -57,7 +57,7 @@ Windows のパスは =C:/Users/...= のようにスラッシュで記述しま�
 
 Emacs 30.2 / 31 に同梱されている =use-package= を読み込みます。
 外部パッケージは原則として GNU ELPA・NonGNU ELPA・MELPA から取得します。
-Magit・gptel・solarized-theme・markdown-mode は NonGNU ELPA、Puni・Copilot・consult-dir・
+Magit・gptel・solarized-theme・markdown-mode は NonGNU ELPA、Puni・Copilot・consult-dir・difftastic・
 Emacs 31.1 以上の =tempel-collection= は MELPA、
 それ以外は各宣言で GNU ELPA を指定します。
 =dired-clipboard= と =nucleo-completion= は公式リポジトリから取得します。
@@ -740,6 +740,22 @@ Magit 本体の読み込み前から project のメニューに登録します�
     (with-eval-after-load 'project
       (keymap-set project-prefix-map "m" #'magit-project-status)
       (add-to-list 'project-switch-commands '(magit-project-status "Magit" ?m) t)))
+#+end_src
+
+** Difftastic で構文を考慮した差分を見る
+
+外部コマンド =difft= を Emacs から実行できるようにしておきます。
+Magit では =d M-d= で差分を、=d M-c= でコミットの変更を表示します。
+Dired では =M-== でファイルを比較します。直接比較する場合は
+=M-x difftastic-files= または =M-x difftastic-buffers= を使います。
+
+#+begin_src emacs-lisp
+  (use-package difftastic
+    :ensure t
+    :pin melpa
+    :defer t
+    :init
+    (difftastic-bindings-mode 1))
 #+end_src
 
 * バッファ一覧を Ibuffer に切り替える
