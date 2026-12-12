@@ -920,18 +920,26 @@ Capture では =t= で TODO を既存の =* Tasks= 見出しの下に記録し�
 
 ** 画面端からのタスク入力
 
-=M-x org-capture-dock-start= で入力欄を開きます。Enter で
-=~/org/inbox.org= の =Tasks= に日時付きの TODO を登録します。
+[[https://github.com/kn66/org-capture-dock][org-capture-dock]] を =package-vc= で導入します。
+GUI での起動時（デーモンでは最初の GUI フレームを開いたとき）に入力欄を表示します。
+Enter で日付を選び、もう一度 Enter を押すと =~/org/inbox.org= の
+=Tasks= に予定日付きの TODO を登録します。
 =M-x org-capture-dock-toggle= で表示を切り替えます。
 
 #+begin_src emacs-lisp
   (use-package org-capture-dock
     :ensure nil
-    :if (file-readable-p "~/Projects/org-capture-dock/org-capture-dock.el")
-    :load-path "~/Projects/org-capture-dock"
+    :vc (:url "https://github.com/kn66/org-capture-dock.git" :rev :newest)
     :commands (org-capture-dock-start org-capture-dock-stop
                org-capture-dock-toggle org-capture-dock-focus)
     :custom (org-capture-dock-template-key "d")
+    :init
+    (defun my-start-org-capture-dock ()
+      (when (display-graphic-p)
+        (remove-hook 'server-after-make-frame-hook #'my-start-org-capture-dock)
+        (org-capture-dock-start)))
+    (add-hook (if (daemonp) 'server-after-make-frame-hook 'window-setup-hook)
+              #'my-start-org-capture-dock)
     :config
     (add-to-list 'org-capture-templates
                  '("d" "Dock task" entry
