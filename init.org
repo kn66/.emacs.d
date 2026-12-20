@@ -60,7 +60,8 @@ Emacs 30.2 / 31 に同梱されている =use-package= を読み込みます。
 Magit・gptel・solarized-theme・markdown-mode は NonGNU ELPA、Puni・Copilot・consult-dir・difftastic・
 Emacs 31.1 以上の =tempel-collection= は MELPA、
 それ以外は各宣言で GNU ELPA を指定します。
-=dired-clipboard= と =nucleo-completion= は公式リポジトリから取得します。
+=dired-clipboard= は公式リポジトリから取得します。
+=nucleo-completion= はローカルの開発版を優先し、見つからない場合は公式リポジトリ版を使います。
 =tempel-collection= は Emacs 31.1 以上では MELPA から導入します。
 それ以前の Emacs では例外として公式リポジトリから取得し、互換版に固定します。
 各宣言の =:ensure nil= は、通常のパッケージアーカイブからのインストールを行わない指定です。
@@ -1288,9 +1289,11 @@ MELPA からインストールします。
 
 * Nucleo による補完とインクリメンタル検索
 
-未導入の場合は [[https://github.com/kn66/nucleo-completion.el][公式リポジトリ]]の既定ブランチの最新コミットを =package-vc= で取得します。
-MELPA 版がある環境では、=M-x package-delete= で MELPA 版を削除してから Emacs を再起動すると VC 版が入ります。
-導入後は =M-x package-vc-upgrade RET nucleo-completion RET= で更新し、Emacs を再起動して反映します。
+=~/Projects/nucleo-completion.el/= にソースがあれば、インストール済みの版より優先します。
+ローカルの変更は Emacs を再起動すると反映されます。
+
+ソースがない環境では、従来どおり未導入なら [[https://github.com/kn66/nucleo-completion.el][公式リポジトリ]]から =package-vc= で取得します。
+VC 版は =M-x package-vc-upgrade RET nucleo-completion RET= で更新できます。
 
 通常の補完では =nucleo= を優先し、=basic= をフォールバックとして使います。
 =nucleo-completion-ensure-module= で Rust モジュールを準備します。
@@ -1312,9 +1315,16 @@ Corfu の選択履歴で新しいものを優先します。履歴でも同順�
 例えば =kensaku= で「検索」が見つかります。
 
 #+begin_src emacs-lisp
+  (let ((dir (expand-file-name "~/Projects/nucleo-completion.el/")))
+    (if (file-readable-p (expand-file-name "nucleo-completion.el" dir))
+        (add-to-list 'load-path dir)
+      (use-package nucleo-completion
+        :ensure nil
+        :vc (:url "https://github.com/kn66/nucleo-completion.el.git" :rev :newest)
+        :defer t)))
+
   (use-package nucleo-completion
     :ensure nil
-    :vc (:url "https://github.com/kn66/nucleo-completion.el.git" :rev :newest)
     :demand t
     :preface
     (defun my-nucleo-completion-category-defaults (categories)
@@ -1410,6 +1420,29 @@ Emacs 組み込みの =fido-vertical-mode= で、ミニバッファの補完候�
     (keymap-unset icomplete-minibuffer-map "C-.")
     (keymap-unset icomplete-fido-mode-map "C-.")
     (fido-vertical-mode +1))
+#+end_src
+
+* 通常のウィンドウ、ミニバッファ、子フレームの角丸枠
+
+Emacs 31.1 以降では =~/Projects/rounded-ui/rounded-ui.el= があれば、インストール済みの版より優先します。
+ローカルの変更は Emacs を再起動すると反映されます。
+ソースがない環境では、従来どおり [[https://github.com/kn66/rounded-ui][rounded-ui]] を =package-vc= で導入します。
+
+#+begin_src emacs-lisp
+  (when (version<= "31.1" emacs-version)
+    (let ((dir (expand-file-name "~/Projects/rounded-ui/")))
+      (if (file-readable-p (expand-file-name "rounded-ui.el" dir))
+          (add-to-list 'load-path dir)
+        (use-package rounded-ui
+          :ensure nil
+          :vc (:url "https://github.com/kn66/rounded-ui.git" :rev :newest)
+          :defer t)))
+    (use-package rounded-ui
+      :ensure nil
+      :demand t
+      :config
+      (rounded-ui-mode 1)
+      (rounded-ui-window-mode 1)))
 #+end_src
 
 * バッファ内の補完
