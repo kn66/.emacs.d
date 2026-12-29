@@ -1,52 +1,51 @@
-#+title: Emacs 設定
-#+language: ja
+#+title: Emacs configuration
+#+language: en
 #+startup: overview
 #+property: header-args:emacs-lisp :tangle init.el :comments no :results silent
 
-* このファイルの使い方
+* How to use this file
 
-このファイルを Emacs 設定の編集元とします。各節の説明に続く Emacs Lisp を
-上から順に =init.el= へ書き出します。個人情報を伏せる処理は
-=lisp/my-copy-masked.el= に書き出し、初回の実行時に読み込みます。設定は機能ごとの =use-package= 宣言にまとめています。
-Emacs 30.2 と Emacs 31 の組み込み機能を中心に、補完・検索・テンプレート・
-編集履歴・Git 操作を外部パッケージで拡張しています。
-同じ設定を両環境で使い、バージョン差がある箇所は自動で切り替えます。
+Edit this file to change the configuration. Org Babel writes the Emacs Lisp
+blocks to =init.el= in order. The masking functions go into
+=lisp/my-copy-masked.el= and load on first use.
 
-設定を変更したら、このファイルで =C-c C-v t= （=org-babel-tangle=）を実行し、
-生成された =init.el= を次回の Emacs 起動時に読み込ませてください。
-起動時の Org 読み込みや自動生成は行いません。
-=init.el= を直接編集すると、次回の生成時にその変更が上書きされます。
-=M-x customize= などによる保存値は =custom.el= に分離し、起動時に読み込みます。
-このファイルにはマシン固有の値も含まれるため Git の管理対象外にします。
+This configuration uses built-in features from Emacs 30.2 and 31, with
+version checks where the two differ. External packages extend completion,
+search, templates, undo history and Git support. Each feature has its own
+=use-package= declaration.
 
-コマンドラインから生成する場合は、Emacs 設定ディレクトリで次を実行します。
-このシェルブロックは =init.el= への書き出し対象外です。
+After editing, press =C-c C-v t= (=org-babel-tangle=) and restart Emacs.
+Startup uses the generated files directly. Tangling overwrites any changes
+made directly to =init.el=. Customize saves machine-specific settings in
+=custom.el=, which stays out of Git.
+
+To generate the files from the command line, run the following command in
+the Emacs configuration directory. Org skips this shell block when tangling.
 
 #+begin_src sh :tangle no
   emacs -Q --batch --eval "(require 'org)" --eval '(org-babel-tangle-file "init.org")'
 #+end_src
 
-* Windows の外部コマンドを任意の場所に配置する
+* Custom paths for external tools on Windows
 
-ユーザーフォルダ内に展開したコマンドを使う場合は、=external-tools.example.el= を
-同じディレクトリの =external-tools.el= にコピーし、パスを編集して Emacs を再起動します。
-任意のマシン固有ファイルとして Windows でのみ読み込み、Git の管理対象外にします。
-ファイルがなければ従来の設定を使います。
+If you keep executables in your user directory, create =external-tools.el=
+next to =init.el= and restart Emacs. If you have =external-tools.example.el=,
+use it as a starting point. Keep local paths out of Git. Emacs loads this
+optional file on Windows before installing packages. If the file is absent,
+the usual settings apply.
 
-Emacs 標準の変数に実行ファイルのパスを直接設定します。
-find は =find-program=、grep は =grep-program=、diff は =diff-command= です。
-=grep-command= は引数を含むコマンド文字列なので、例では別途設定しています。
-Git は =vc-git-program= と =magit-git-executable=、Ediff は =ediff-diff-program= を使います。
-Consult は別の引数変数を持つため、例の =with-eval-after-load= で直接指定します。
+Set =find-program=, =grep-program= and =diff-command= to executable paths.
+Set =grep-command= separately because it also includes arguments. Git uses
+=vc-git-program= and =magit-git-executable=. Ediff uses =ediff-diff-program=.
+Set Consult's argument variables in =with-eval-after-load=.
 
-find・grep・diff には GNU 互換のものを使い、必要な DLL も含めて展開してください。
-Windows のパスは =C:/Users/...= のようにスラッシュで記述します。
-標準の find・grep はパスをシェルコマンドにも組み込むため、配置先に空白を含めないでください。
-このファイルはパッケージ取得より前に読み込みます。
+Use GNU-compatible versions of find, grep and diff, including their DLLs.
+Write paths with forward slashes, as in =C:/Users/...=. Avoid spaces in
+paths that find and grep will interpolate into shell commands.
 
 #+begin_src emacs-lisp
-  ;;; init.el --- 個人用 Emacs 設定 -*- lexical-binding: t; -*-
-  ;; このファイルは init.org から生成します。設定の変更は init.org で行ってください。
+  ;;; init.el --- Personal Emacs configuration -*- lexical-binding: t; -*-
+  ;; Generated from init.org. Edit init.org to change the configuration.
 
   (setq custom-file (locate-user-emacs-file "custom.el"))
 
@@ -54,33 +53,33 @@ Windows のパスは =C:/Users/...= のようにスラッシュで記述しま�
     (load (locate-user-emacs-file "external-tools.el") 'noerror 'nomessage))
 #+end_src
 
-* use-package の準備
+* Package management with use-package
 
-Emacs 30.2 / 31 に同梱されている =use-package= を読み込みます。
-外部パッケージは原則として GNU ELPA・NonGNU ELPA・MELPA から取得します。
-Magit・gptel・solarized-theme・markdown-mode は NonGNU ELPA、Puni・Copilot・consult-dir・difftastic・
-Emacs 31.1 以上の =tempel-collection= は MELPA、
-それ以外は各宣言で GNU ELPA を指定します。
-=dired-clipboard= は公式リポジトリから取得します。
-=nucleo-completion= はローカルの開発版を優先し、見つからない場合は公式リポジトリ版を使います。
-=tempel-collection= は Emacs 31.1 以上では MELPA から導入します。
-それ以前の Emacs では例外として公式リポジトリから取得し、互換版に固定します。
-各宣言の =:ensure nil= は、通常のパッケージアーカイブからのインストールを行わない指定です。
-組み込み・ローカルのライブラリ、または =:vc= で導入するパッケージに使用します。
-=:custom= に変数、=:hook= にフック、=:bind= にキー割り当て、
-=:config= に読み込み後の処理をまとめます。
-=:preface= で他の設定が参照する変数を先に定義し、=:init= で保存先を作成します。
-=:defer t= の機能は必要になるまで読み込みを遅らせ、
-起動時に有効にするモードには =:demand t= を指定します。
+Emacs 30.2 and 31 include =use-package=. Most packages come from GNU ELPA.
+Magit, gptel, solarized-theme and markdown-mode use NonGNU ELPA. Puni,
+Copilot, consult-dir and difftastic use MELPA. On Emacs 31.1 and later,
+=tempel-collection= also uses MELPA. Earlier versions use a compatible
+revision from the upstream repository.
 
-Emacs 31.1 以降では =package-review-policy= を =t= にし、
-パッケージアーカイブからのインストール・更新前にレビューを行います。
-更新時の確認で =d= を押すと旧版との差分、=b= でソース、
-変更履歴がある場合は =c= でその内容を表示できます。
-=y= でインストールを進め、=n= でそのパッケージを中止します。
-新規インストールでは比較対象の旧版がないため、差分の選択肢は出ません。
-このレビューは =package-vc= による取得・更新には適用されません。
-Emacs 30.2 では設定項目がないため、有効化をスキップします。
+=dired-clipboard= comes directly from its repository. For =nucleo-completion=,
+a local checkout takes precedence over the upstream version.
+
+- =:ensure nil= skips archive installation for built-in and local libraries
+  and for packages installed with =:vc=.
+- =:custom=, =:hook= and =:bind= group options, hooks and key bindings.
+- =:preface= defines shared variables early. =:init= prepares directories
+  before loading and =:config= runs after loading.
+- =:defer t= delays loading until needed. =:demand t= loads a package at startup.
+
+On Emacs 31.1 and later, =package-review-policy= enables review before
+archive installs and upgrades. Press =b= to read the source, =d= to compare
+an upgrade with the installed version, or =c= to see the change log when
+available. Press =y= to proceed or =n= to skip the package. New installs
+have no previous version to compare. This review does not cover =package-vc=
+or Emacs 30.2.
+
+The custom keyword below records packages declared with =:ensure= or =:vc=
+so they remain selected after loading =custom.el=.
 
 #+begin_src emacs-lisp
   (require 'use-package)
@@ -119,84 +118,103 @@ Emacs 30.2 では設定項目がないため、有効化をスキップします
       (setopt package-review-policy t)))
 #+end_src
 
-* Emacs の基本設定
+* Core settings
 
-特定のライブラリに属さない基本設定を =emacs= の宣言へまとめます。
+The =emacs= declaration groups settings that span several libraries.
 
-** 確認・検索・ミニバッファ・スクロール
+** Prompts, search and scrolling
 
-- =use-short-answers=: yes/no の確認に y/n で答えられるようにします。
-- =isearch-lazy-count=: インクリメンタル検索で現在位置と一致件数を表示します。
-- =enable-recursive-minibuffers=: ミニバッファの使用中にも、ミニバッファを使う別の操作を許可します。
-- =help-window-select=: 新しく開いたヘルプウィンドウを選択します。
-- =mouse-yank-at-point=: 中クリックの貼り付け先を、マウス位置ではなくカーソル位置にします。
-- =scroll-preserve-screen-position=: スクロール時にカーソルの画面内位置をできるだけ維持します。
-- =scroll-error-top-bottom=: スクロールでこれ以上移動できなくなる前に、バッファの先頭・末尾へ移動します。
+- =use-short-answers= accepts =y= and =n= for yes/no prompts.
+- =isearch-lazy-count= shows the current match number and total count.
+- =enable-recursive-minibuffers= allows nested prompts.
+- =help-window-select= selects newly opened help windows.
+- =mouse-yank-at-point= pastes at point on a middle click.
+- =scroll-preserve-screen-position= tries to keep point at the same screen position.
+- =scroll-error-top-bottom= moves to the buffer boundary before signaling a scroll error.
 
-** 検索を続けながらスクロールする
+** Scrolling during incremental search
 
-=isearch-allow-scroll= により、インクリメンタル検索を終了せずに
-=C-v= / =M-v= や =C-l= を使えます。検索を再開しやすいよう、一致箇所を表示範囲に保ちます。
+With =isearch-allow-scroll=, use =C-v=, =M-v= and =C-l= without ending the
+search. The current match stays visible so you can resume searching.
 
-** クリップボードとキルリング
+** Clipboard and kill ring
 
-=save-interprogram-paste-before-kill= で、Emacs のコピーや切り取りによって
-上書きされる前のクリップボード内容をキルリングへ保存します。
-=kill-do-not-save-duplicates= で、同じ内容をキルリングへ重複して保存することを抑えます。
+=save-interprogram-paste-before-kill= saves the previous clipboard contents
+to the kill ring before a copy or cut overwrites them.
+=kill-do-not-save-duplicates= avoids consecutive duplicate entries.
 
-** 個人情報を伏せてコピーする
+** Copying text with personal details masked
 
-正規表現による置換には見落としがあります。外部に貼り付ける前に、作業用の
-バッファで結果を確認してください。通常のコピー操作には影響しません。
+Select a region and run =M-x my-copy-masked=. In a Gnus article or a mail
+draft, the command copies the entire article or draft even when a region
+is active. Regular copy commands are unchanged.
 
-記事やメールの下書き以外では、範囲を選択し、=M-x my-copy-masked= を実行します。
-一般的な ASCII のメールアドレスを =[EMAIL]= に、
-ハイフン区切りの国内電話番号を =[PHONE]= に置き換えます。
-郵便番号を =[POSTAL]= に、住所ラベルの値や独立した住所行の住所を =[ADDRESS]= に置き換えます。
-宛名行では、=様=、=部長=、=課長= が付いた日本語や英字の氏名を =[NAME]= に、
-株式会社の表記を含む会社名や、=XXX市=、=XXX市役所= などの自治体名を =[COMPANY]= に置き換えます。
-自治体名は、単独の宛名行や =御中= が付いた行、=自治体名の氏名です。= のような自己紹介行で伏せます。
-対象には、区役所、町役場、村役場、都道府県庁も含まれます。
-=XXX市役所市民税課の氏名です。= のように役所名と部署名が続く自己紹介行では、役所名を伏せて部署名を保持します。
-引用された宛名行では、行頭の引用記号と空白を保持します。
-Unicode の句読点や記号を 5 文字以上並べ、同じ並びを 2 回以上繰り返す行を区切り行として扱います。
-最後の繰り返しは途中で終わっても構いません。
-最短の繰り返し単位が同じ区切り行は対になります。
-=■□= と =□■= で =—= を 5 個以上囲んだ行同士も対になります。横線の長さは異なっていても構いません。
-区切り行の対の間にメールアドレス、電話番号、郵便番号、住所のいずれかがあると、
-署名全体を =[SIGNATURE]= に置き換えます。
-区切り行とその間の行は同じ引用の深さが必要ですが、引用記号のない空行は間にあっても構いません。
-開始行のインデントと引用記号を保持します。
-行全体が =所属の氏名です。= の形なら、確認できた会社名と氏名をそれぞれ伏せます。
-同じ行で =いつもお世話になっております。= に続く自己紹介も伏せ、挨拶と直後の空白を保持します。
-=お疲れ様です。氏名です。= の行では、宛名などから確認できた氏名を伏せます。
-区切りのない =所属氏名です。= では、会社名と氏名の両方が候補に一致した場合に伏せます。
-英数字の会社名と日本語の氏名が続く行では、文字種の境目で分けます。
-氏名が候補に一致すれば、その直前の英数字も会社名として伏せます。
-会社名だけが候補に一致した場合は、氏名が署名内の独立した行にもあれば両方を伏せます。
-両方が同じ署名内の独立した行にある場合も、両方を伏せます。
-署名にある株式会社表記付きの会社名と =会社名= 欄を使い、株式会社表記を省いた形にも一致させます。
-本文中の =株式会社XXX様= も伏せ、そこで得た社名や、宛名・署名などから得た氏名を =XXX様= の照合に使います。
-=《"氏名" <[EMAIL]>》：= のような引用元の行では、括弧や引用符を保持して表示名を伏せます。
-氏名には署名中の空白で区切られた二語の名前と =氏名= 欄を使い、氏名全体と空白で区切った各語を照合します。
-照合では英数字の全角と半角を同じ文字として扱います。
-=所属の氏名です。= で氏名が候補に一致する場合、所属が署名内の独立した行と一致すれば会社名も伏せます。
-氏名がすでに =[NAME]= の場合も、直前の会社名が候補や署名内の独立した行に一致すれば伏せます。
-行頭の空白や引用記号、=の= と =です。= は保持します。
+*Review the result in a scratch buffer before sharing it.* The patterns
+can miss personal information or mask unrelated text.
 
-Gnus の記事バッファでは、=M-x my-copy-masked= で、範囲を選択していても
-表示中の記事全体を個人情報を伏せてコピーします。本文と署名に加え、送信者、件名、宛先、日付、添付ファイルの
-ヘッダー値と、日付を含む =On … wrote:= 形式の引用元を置き換えます。
-記事やメールの下書きでは、=From= ヘッダーと引用元の表示名も自己紹介行の照合に使います。
-本文の =-----Original Message-----= 直後に続く同じ引用の深さのヘッダーにも
-同じ置換を適用します。=Sent= は日付として扱います。
-区切り行がなくても、引用された =From= から始まり、同じ引用の深さで
-=Sent= または =Date=、=To=、=Subject= が続くヘッダーには同じ置換を適用します。
-記事内の HTTP・HTTPS の URL と、表示されている MIME ボタンのラベルも置き換えます。
+*** Contact details and names
 
-Gnus のメール作成中や開き直した下書きでは、範囲を選択していても下書き全体をコピーします。
-非表示のヘッダーを省き、Bcc と保存先のヘッダー値も置き換えます。
-添付ファイル、添付バッファ、本文に挿入した画像は =[ATTACHMENT]= に置き換えます。
+The command replaces common ASCII email addresses with =[EMAIL]=,
+hyphenated Japanese phone numbers with =[PHONE]=, postal codes with
+=[POSTAL]= and labeled or standalone addresses with =[ADDRESS]=.
+
+In address lines, Japanese and Latin names followed by =様=, =部長= or
+=課長= become =[NAME]=. Company names containing =株式会社= and local
+government names become =[COMPANY]=. The latter include municipalities,
+ward, town and village offices, and prefectural governments. A municipality
+can appear alone, before =御中= or in an introduction such as =XXX市の氏名です。=.
+In =XXX市役所市民税課の氏名です。= the department name survives.
+Quoted address lines retain their quote markers and leading whitespace.
+
+*** Signatures
+
+A divider contains at least five Unicode punctuation marks or symbols
+and repeats a pattern at least twice. The final repetition may be partial.
+Two dividers match when their shortest repeating units match. Lines with
+at least five em dashes between =■□= and =□■= also pair up across lengths.
+
+If the enclosed text contains an email address, phone number, postal code
+or address, the whole signature becomes =[SIGNATURE]=. Both dividers and
+the enclosed lines must share a quote depth. Unquoted blank lines are
+allowed. The opening indentation and quote markers are preserved.
+
+*** Matching introductions against names in the message
+
+For lines such as =所属の氏名です。=, the command masks recognized organizations
+and names separately. It preserves leading whitespace, quote markers,
+=の= and =です。=. It also preserves the greeting and following spaces in
+=いつもお世話になっております。= and recognizes known names in =お疲れ様です。氏名です。=.
+
+- Name candidates come from addressees, the =氏名= field and two-part
+  names in signatures. Both the full name and its individual words count.
+  Matching treats fullwidth and halfwidth Latin letters and digits alike.
+- Company candidates come from the =会社名= field, signatures and references
+  such as =株式会社XXX様=. The shorter form without =株式会社= also counts.
+  Both names and companies can match =XXX様= in the body.
+- In =所属氏名です。=, known names and companies can match without a separator.
+  A change from alphanumeric to Japanese characters can mark the boundary.
+  A known name can identify the preceding alphanumeric company. For a known
+  company alone, the name must also appear on its own line in a signature.
+  Both parts can also appear on separate lines in the same signature.
+- For a known name, a standalone signature line can identify the preceding
+  organization. This also works when the name is already =[NAME]=.
+- In quoted attributions such as =《"氏名" <[EMAIL]>》：=, the display name
+  is masked and the punctuation remains.
+
+*** Gnus articles and mail drafts
+
+The command masks sender, subject, recipient, date and attachment headers,
+dated =On … wrote:= lines, HTTP and HTTPS URLs and visible MIME button
+labels. Sender and attribution names also help identify introductions.
+
+The same rules apply to headers immediately after =-----Original Message-----=
+at the same quote depth. =Sent= counts as a date. Without a separator,
+a quoted block must start with =From= and include =Sent= or =Date=, =To=
+and =Subject= at the same quote depth.
+
+For new and reopened drafts, hidden headers are omitted. Bcc and archive
+destinations are masked. Attached files, attached buffers and inline images
+become =[ATTACHMENT]=.
 
 #+begin_src emacs-lisp
   (autoload 'my-copy-masked (locate-user-emacs-file "lisp/my-copy-masked.el")
@@ -1007,59 +1025,60 @@ Gnus のメール作成中や開き直した下書きでは、範囲を選択し
   ;;; my-copy-masked.el ends here
 #+end_src
 
-** 補完候補の詳細と診断の強調
+** Completion details and diagnostics
 
-=completions-detailed= で補完候補に説明などの詳細を表示します。
-=next-error-message-highlight= で、エラー移動時に対応するコンパイル出力の診断を強調します。
+=completions-detailed= adds descriptions to completion candidates.
+=next-error-message-highlight= highlights the corresponding diagnostic in
+the compilation buffer when jumping to an error.
 
-** M-x の候補をモードに合わせる
+** Mode-aware M-x completion
 
-=read-extended-command-predicate= に =command-completion-default-include-p= を指定し、
-他のモード専用と明示されたコマンドを =M-x= の候補から除外します。
+Using =command-completion-default-include-p= as the
+=read-extended-command-predicate= hides commands explicitly limited to
+other modes.
 
-** キー割り当て一覧の折りたたみ
+** Collapsible key bindings
 
-=describe-bindings-outline= により、=C-h b= のキー割り当て一覧を
-見出しごとに折りたためるようにします。見出し上の =TAB= で表示を切り替えます。
+With =describe-bindings-outline=, press =TAB= on a heading in =C-h b=
+to fold or unfold its bindings.
 
-** 式の評価結果の表示量
+** Evaluation output
 
-=M-:= などで表示する値について、=eval-expression-print-length= を50、
-=eval-expression-print-level= を10にします。
-長いリストや深い入れ子を確認しやすくしつつ、巨大な出力には上限を設けます。
+For commands such as =M-:=, =eval-expression-print-length= limits output
+to 50 elements per list and =eval-expression-print-level= limits nesting
+to 10 levels.
 
-** TAB 補完と大文字・小文字の扱い
+** TAB and case sensitivity
 
-- =tab-always-indent=: まず字下げし、字下げが済んでいれば =TAB= で補完します。
-- =completion-ignore-case=: 通常の補完で大文字と小文字を区別せず照合します。
-- =read-file-name-completion-ignore-case=: ファイル名の補完で大文字と小文字を区別せず照合します。
-- =read-buffer-completion-ignore-case=: バッファ名の補完で大文字と小文字を区別せず照合します。
+=tab-always-indent= makes =TAB= indent first and complete when indentation
+is already correct. =completion-ignore-case=,
+=read-file-name-completion-ignore-case= and =read-buffer-completion-ignore-case=
+allow case-insensitive matching while preserving the candidates' spelling.
 
-候補そのものの大文字・小文字は維持します。
+** Column number and minibuffer depth
 
-** 列番号とミニバッファの深さ
+=column-number-mode= displays the column number.
+=minibuffer-depth-indicate-mode= shows the depth of nested minibuffers.
 
-=column-number-mode= で列番号を表示し、
-=minibuffer-depth-indicate-mode= でミニバッファが入れ子になったときの深さを表示します。
+** Cursor
 
-** カーソルの表示
+The cursor is a steady three-pixel vertical bar. After loading the theme,
+the configuration sets its color to magenta (=#d33682=).
 
-=cursor-type= を幅 3 ピクセルの縦線にし、=blink-cursor-mode= を無効にして点滅させません。
-テーマ読み込み後にカーソル色をマゼンタ（=#d33682=）に設定します。
+** Deletion, final newlines and indentation
 
-** ファイル削除・改行・字下げ
+=delete-by-moving-to-trash= uses the system trash when available. Check the
+prompt for remote files, where deletion may work differently.
+=require-final-newline= adds a missing final newline when saving text.
+Indentation defaults to spaces. Mode settings such as Makefile rules and
+EditorConfig can override this default.
 
-バックアップ設定から、=delete-by-moving-to-trash= と =require-final-newline= を取り入れます。
-ファイル削除時は利用できるシステムのゴミ箱へ移し、テキストの保存時は末尾に改行を補います。
-リモートファイルなどではゴミ箱の扱いが異なるため、削除時の確認に従ってください。
-既定の字下げは空白にし、Makefile などのモード指定や EditorConfig の指定を優先します。
+** Encoding for new buffers
 
-** 新規バッファの文字コード
+New buffers default to UTF-8 without forcing a line ending style.
+Emacs detects the encoding of existing files when opening them.
 
-新しく作るバッファの保存時の文字コードは UTF-8 を既定にします。
-改行コードはここで固定せず、既存ファイルを開くときはその文字コードを判定します。
-
-** 基本設定の宣言
+** Core configuration
 
 #+begin_src emacs-lisp
   (use-package emacs
@@ -1099,9 +1118,9 @@ Gnus のメール作成中や開き直した下書きでは、範囲を選択し
     (blink-cursor-mode -1))
 #+end_src
 
-* テーマ
+* Theme
 
-NonGNU ELPA の =solarized-theme= を導入し、起動時に =solarized-light= を適用します。
+Install =solarized-theme= from NonGNU ELPA and load =solarized-light= at startup.
 
 #+begin_src emacs-lisp
   (use-package solarized-theme
@@ -1113,12 +1132,12 @@ NonGNU ELPA の =solarized-theme= を導入し、起動時に =solarized-light= 
     (set-face-attribute 'cursor nil :background "#d33682"))
 #+end_src
 
-* 操作後の一時的な強調表示
+* Briefly highlighting the current line
 
-GNU ELPA の =pulsar= で、フォーカスが戻ったときやウィンドウ・バッファを
-切り替えたときにカーソル行を一時的に強調します。検索結果への移動や
-コピー・貼り付けなども強調し、通常の編集時には行を常時強調しません。
-ウィンドウの分割や削除などでも強調されます。
+=Pulsar= from GNU ELPA pulses the current line when a frame regains focus,
+when switching buffers or windows, and when splitting or deleting windows.
+Search jumps, copying and pasting also trigger a pulse. The highlight fades
+during normal editing.
 
 #+begin_src emacs-lisp
   (use-package pulsar
@@ -1144,14 +1163,15 @@ GNU ELPA の =pulsar= で、フォーカスが戻ったときやウィンドウ�
     (pulsar-global-mode +1))
 #+end_src
 
-* 画面の余白と背景
+* Frame spacing and background
 
-標準のフレーム設定と =window-divider-mode= で余白を管理します。
-外周は 10px、左右に分割したウィンドウの間は 16px、左右の fringe は 8px にします。
-分割境界は本文の背景色に合わせ、太い線ではなく余白として表示します。
-新しい GUI フレームやテーマの変更にも同じ設定を適用します。
-モードラインやヘッダーラインの face は変更せず、テーマの表示を使います。
-GUI フレームの背景は =alpha-background= で不透明度 95% にします。
+This optional block is disabled with =:tangle no=. It sets a 10 px internal
+border, 8 px fringes, a 16 px divider between side-by-side windows and
+95% background opacity on graphical frames.
+
+=window-divider-mode= blends the divider into the text background. The
+colors update on theme changes and new frames. The theme controls the
+mode line and header line.
 
 #+begin_src emacs-lisp :tangle no
   (use-package frame
@@ -1186,29 +1206,23 @@ GUI フレームの背景は =alpha-background= で不透明度 95% にします
     (my-update-window-divider-colors))
 #+end_src
 
-* フォント
+* Fonts
 
-Windows と Fedora の GUI フレームでは共通のフォントを指定します。
-英数字・日本語とも、通常表示の =default= と等幅表示の =fixed-pitch= に
-=PlemolJP=、可変幅表示の =variable-pitch= に =IBM Plex Sans JP= を使います。
-=PlemolJP= は半角と全角の幅が 1:2 の通常版です。
-通常の編集は等幅で表示し、可変幅表示を使うモードでは =variable-pitch= を参照します。
-日本語も各 face のフォントで表示するため、日本語フォントを
-フォントセット全体へ固定しません。
-通常表示の大きさは従来どおり 11pt とし、等幅・可変幅表示もその大きさに合わせます。
-フォントがない環境では該当する設定を省き、端末では設定しません。
-新しく作成したフレームにも同じ設定を適用します。
+Graphical frames on Windows and Fedora use the regular PlemolJP family
+for =default= and =fixed-pitch=. Its halfwidth and fullwidth glyphs have
+a 1:2 width ratio. =variable-pitch= uses IBM Plex Sans JP. All three faces
+use 11 pt. Each face handles both Japanese and Latin text, so Japanese
+glyphs can follow the face without a global fontset override.
 
-Windows の両フォントはインストール済みです。Fedora などへ導入する場合は、
-次の公式ダウンロード先から両フォントを取得します。
+The settings apply to new frames as well. Emacs skips missing fonts and
+leaves terminal frames alone. Install the fonts from these releases if needed.
 
-- [[https://github.com/yuru7/PlemolJP/releases/latest][PlemolJP の最新リリース]]: Assets から通常版の =PlemolJP_v*.zip= を取得し、
-  展開後に =35= や =Console= が付かない =PlemolJP= のフォントを選びます。
-- [[https://github.com/IBM/plex/releases][IBM Plex の公式リリース一覧]]: =IBM Plex Sans JP= のリリースを探し、
-  Assets から日本語版のフォント ZIP を取得します。
+- [[https://github.com/yuru7/PlemolJP/releases/latest][PlemolJP releases]] — Download =PlemolJP_v*.zip= and choose the regular
+  family without =35= or =Console= in its name.
+- [[https://github.com/IBM/plex/releases][IBM Plex releases]] — Find IBM Plex Sans JP and download the Japanese
+  font archive from the release assets.
 
-どちらも Windows と Fedora で利用できます。
-設定ではファイル名ではなく、フォントファミリー名を指定します。
+Both families work on Windows and Fedora. The settings use family names.
 
 #+begin_src emacs-lisp
   (use-package faces
@@ -1232,60 +1246,58 @@ Windows の両フォントはインストール済みです。Fedora などへ�
     (my-setup-frame-fonts (selected-frame)))
 #+end_src
 
-* 日本語入力
+* Japanese input
 
-GUI 版 Emacs では OS の日本語入力を使います。
+Graphical Emacs uses the operating system's input method.
 
 ** Windows
 
-ネイティブ版 Emacs では Microsoft IME を使います。Windows の
-「日本語 - Microsoft IME」を有効にすると、編集中、ミニバッファ、検索中に
-=C-\= または「半角/全角」で切り替えられます。モードラインの =[あ]= は IME オン、
-=[A]= はオフを示します。Emacs への追加パッケージは不要です。
-[[https://www.gnu.org/software/emacs/manual/html_node/emacs/Windows-Keyboard.html][Emacs マニュアル]]に Windows IME への対応が記載されています。
+Enable Japanese (Microsoft IME) in Windows. In native Windows Emacs, press
+=C-\= or the =半角/全角= key while editing, searching or using the minibuffer.
+The mode line shows =[あ]= when the IME is on and =[A]= when it is off.
+The [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Windows-Keyboard.html][Emacs manual]] describes the built-in support.
 
-[[https://github.com/trueroad/tr-emacs-ime-module][tr-ime]] の標準機能向け実装を参考に、切り替え要求が Windows に反映されたかを
-回数を限って確認します。
+Following the approach used by [[https://github.com/trueroad/tr-emacs-ime-module][tr-ime]], Emacs checks a limited number of
+times whether Windows has applied a requested change.
 
-** Fedora GNOME（Wayland）
+** Fedora GNOME on Wayland
 
-GNOME の入力ソースに IBus + Mozc を使い、Wayland 対応の
-=emacs-pgtk= で Emacs を起動します。Fedora で次を実行します。
-[[https://packages.fedoraproject.org/pkgs/mozc/][IBus + Mozc]] と [[https://packages.fedoraproject.org/pkgs/emacs/emacs-pgtk/][emacs-pgtk]] は Fedora のパッケージです。
+Install [[https://packages.fedoraproject.org/pkgs/mozc/][IBus and Mozc]] for GNOME input and [[https://packages.fedoraproject.org/pkgs/emacs/emacs-pgtk/][emacs-pgtk]] for Wayland.
+Run the following command on Fedora.
 
 #+begin_src sh :tangle no
 sudo dnf install ibus-mozc emacs-pgtk
 #+end_src
 
-その後、ログインし直して GNOME の「設定 → キーボード → 入力ソース」に
-「日本語（Mozc）」を追加します。=emacs-pgtk= で起動し、GNOME 側で
-その入力ソースと「ひらがな」を選びます。
-Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[IM]=、
-もう一度押して直接入力に戻すと =[A]= を表示します。=[IM]= のときの
-変換モードは GNOME 側で確認できます。Mozc が起動のたびに直接入力に戻る場合は、
-[[https://github.com/google/mozc/blob/master/docs/configurations.md][Mozc の設定]]の =active_on_launch= を =True= にします。
+Log out and back in. Under GNOME Settings → Keyboard → Input Sources,
+add Japanese (Mozc). Start =emacs-pgtk=, select that input source and
+choose Hiragana.
 
-** コマンド入力と状態の復元
+Emacs starts in direct input mode. Press =C-\= to route input through GTK
+(=[IM]=) and press it again for direct input (=[A]=). Check the conversion
+mode in GNOME. If Mozc starts in direct input mode every time, set
+=active_on_launch= to =True= in the [[https://github.com/google/mozc/blob/master/docs/configurations.md][Mozc configuration]].
 
-=y/n= や =yes/no= の確認、Gnus で次のグループに進むときの確認など、
-応答のキーを読む間だけ IME をオフにします。
-応答または =C-g= の後は確認前の状態に戻します。
-ミニバッファに入るときは IME の状態を保存して英字入力に切り替えます。
-ミニバッファ内で日本語が必要なときは手動で IME をオンにできます。
-確定または =C-g= でミニバッファを抜けたら、入る前の状態に戻します。
-入れ子のミニバッファでは各入力欄の状態を別々に保存します。
-=C-x= / =C-c= / =C-h= / =M-g= / =M-s= の後に続く英字もコマンドとして
-読めるよう、プレフィックスキーを受けた時点で IME を一時的にオフにします。
-コマンド終了後は元の状態に戻し、コマンドがミニバッファを開く場合は
-保存した状態をミニバッファへ引き継ぎます。
-=repeat-mode= のキー列が続く間も英字入力を保ち、2 秒間操作がなければ
-繰り返しを終了します。
+** Commands and input state
 
-新しいバッファは英字入力で始めます。選択ウィンドウのバッファが書き込み可能で、
-=a= が通常の文字入力または Org の文字入力に割り当てられている間は、IME の状態を
-バッファごとに記憶します。一時キーマップなどでコマンドを操作中は英字入力に切り替え、編集に
-戻るとそのバッファの状態を復元します。インクリメンタル検索中は読み取り専用
-でも手動で IME をオンにできます。検索中の変更は編集時の状態に影響しません。
+Emacs turns off the IME for =y/n= and =yes/no= prompts and for Gnus prompts
+such as moving to the next group. Answering or pressing =C-g= restores the
+previous state.
+
+Each minibuffer saves its own input state and starts in direct input mode.
+You can enable Japanese input manually. Accepting or canceling the prompt
+restores the previous state, including in nested minibuffers.
+
+The prefixes =C-x=, =C-c=, =C-h=, =M-g= and =M-s= temporarily disable the IME
+so subsequent letters work as commands. A command that opens a minibuffer
+passes the saved state to it. Repeat sequences use direct input and time
+out after two seconds of inactivity.
+
+New buffers start in direct input mode. Each writable buffer remembers
+its IME state while =a= invokes ordinary or Org self-insertion. Temporary
+command maps switch to direct input until editing resumes. Incremental
+search allows Japanese input even in read-only buffers. Changes during
+search leave the editing preference intact.
 
 #+begin_src emacs-lisp
   (use-package minibuffer
@@ -1488,18 +1500,17 @@ Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[
     (my-ime-after-command))
 #+end_src
 
-* 状態ファイルとバックアップ
+* State files and backups
 
-作業中のディレクトリにバックアップや自動保存ファイルが散らばらないよう、
-=my-state-directory= を Emacs 設定ディレクトリ内の =var/= に定義します。
-保存先は起動時に作成します。
+At startup Emacs creates directories under =my-state-directory= (=var/= in
+the configuration directory) to keep backups and auto-saves out of projects.
 
-- =backup-directory-alist=: バックアップを =var/backups/= にまとめます。
-- =auto-save-file-name-transforms=: 自動保存ファイルを =var/auto-save/= にまとめます。
-- =version-control=: 番号付きのバックアップを作成します。
-- =kept-new-versions= / =kept-old-versions=: 新しい世代を6個、古い世代を2個残します。
-- =delete-old-versions=: 保持数を超えた世代を自動で削除します。
-- =backup-by-copying=: コピーでバックアップし、元ファイルのハードリンクを維持します。
+- =backup-directory-alist= sends backups to =var/backups/=.
+- =auto-save-file-name-transforms= sends auto-saves to =var/auto-save/=.
+- =version-control= enables numbered backups.
+- =kept-new-versions= and =kept-old-versions= retain the six newest and
+  two oldest versions. =delete-old-versions= removes the rest automatically.
+- =backup-by-copying= preserves hard links to the original file.
 
 #+begin_src emacs-lisp
   (use-package files
@@ -1521,11 +1532,11 @@ Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[
     (backup-by-copying t))
 #+end_src
 
-* EditorConfig でプロジェクトの書式を使う
+* Project formatting with EditorConfig
 
-バックアップの EditorConfig 連携は、Emacs 30.2 / 31 の組み込み版で有効にします。
-=.editorconfig= の字下げ幅・タブの使用・改行などをファイルごとに適用します。
-追加のパッケージは不要です。Emacs の =.dir-locals.el= の指定がある場合はそちらを優先します。
+The built-in EditorConfig support in Emacs 30.2 and 31 applies indentation
+width, tab usage and line endings from =.editorconfig= for each file.
+Settings in =.dir-locals.el= take precedence.
 
 #+begin_src emacs-lisp
   (use-package editorconfig
@@ -1535,16 +1546,14 @@ Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[
     (editorconfig-mode +1))
 #+end_src
 
-* Dired の表示・コピー先・ファイル名検索
+* Dired details, destinations and filename search
 
-Dired を開くと、ファイル名とともに権限やサイズなどの詳細を表示します。
+Dired shows permissions, sizes and other file details. With
+=dired-dwim-target=, a Dired buffer in another window supplies the default
+destination for copying and moving files.
 
-=dired-dwim-target= を有効にし、別ウィンドウにも Dired があるときは、
-そのディレクトリをコピーや移動の既定の宛先にします。
-
-=dired-isearch-filenames= を =dwim= にすると、ファイル名上で始めた
-インクリメンタル検索はファイル名を対象にします。
-=dired-aux= の読み込み後に設定します。
+After =dired-aux= loads, =dired-isearch-filenames= is set to =dwim=.
+Starting an incremental search on a filename limits matches to filenames.
 
 #+begin_src emacs-lisp
   (use-package dired
@@ -1560,15 +1569,15 @@ Dired を開くと、ファイル名とともに権限やサイズなどの詳�
     (setopt dired-isearch-filenames 'dwim))
 #+end_src
 
-* Dired でファイルをコピー・切り取り・貼り付けする
+* Copying, cutting and pasting files in Dired
 
-[[https://github.com/kn66/dired-clipboard.el][dired-clipboard]] を Dired バッファで自動的に有効にします。
-GNU ELPA・NonGNU ELPA・MELPA に未収録のため、=:vc= で公式リポジトリから取得します。
-=M-w= でマークしたファイル（マークがなければカーソル位置のファイル）をコピーし、
-=C-w= で切り取り、宛先の Dired バッファで =C-y= を押すと貼り付けます。
-範囲選択中の =M-w= / =C-w= と、WDired での編集操作は通常どおり使えます。
-Wayland でデスクトップのファイルマネージャーとも連携する場合は、
-=wl-copy= があるとファイル用のクリップボード形式を利用できます。
+The =:vc= declaration installs [[https://github.com/kn66/dired-clipboard.el][dired-clipboard]] from its repository.
+It starts automatically in Dired buffers.
+
+Press =M-w= to copy or =C-w= to cut marked files. With no marks, these keys
+act on the file at point. Press =C-y= in the destination Dired buffer to
+paste. Region commands and WDired editing retain their usual behavior.
+On Wayland, install =wl-copy= to exchange files with desktop file managers.
 
 #+begin_src emacs-lisp
   (use-package dired-clipboard
@@ -1578,21 +1587,19 @@ Wayland でデスクトップのファイルマネージャーとも連携する
     :hook (dired-mode . dired-clipboard-mode))
 #+end_src
 
-* Magit で Git を操作する
+* Git with Magit
 
-Emacs 標準のパッケージ管理機能で NonGNU ELPA から Magit をインストールします。
-=:ensure t= により、未導入の場合は初回読み込み時にインストールします。
-=C-x g= または =M-x magit-status= で、現在のディレクトリの Git 状態を開きます。
-Magit 本体はコマンドを実行するまで読み込みを遅らせます。
+=:ensure t= installs Magit from NonGNU ELPA if needed. Magit itself loads
+on first use. Press =C-x g= or run =M-x magit-status= to open the status
+buffer for the current directory.
 
-=C-x p p= でプロジェクトを選択した後は、メニューの =m Magit= から
-選択したプロジェクトの Git 状態を開けます。現在のプロジェクトでは =C-x p m= でも開けます。
-[[https://github.com/magit/magit/blob/main/lisp/magit-extras.el][Magit 公式の連携例]]に沿って =magit-project-status= を使い、
-Magit 本体の読み込み前から project のメニューに登録します。
+Use =C-x p p= to select a project, then choose =m Magit=. Use =C-x p m= for
+the current project. Following [[https://github.com/magit/magit/blob/main/lisp/magit-extras.el][Magit's project integration example]], the
+project menu registers =magit-project-status= before Magit loads.
 
-状態画面では =TAB= で差分を展開し、=s= でステージ、=u= でステージ解除、
-=c c= でコミットします。コミットメッセージは =C-c C-c= で確定します。
-=?= で操作メニュー、=q= で画面を閉じます。
+In the status buffer, press =TAB= to expand a diff, =s= to stage, =u= to
+unstage and =c c= to commit. Finish the commit message with =C-c C-c=.
+Press =?= for the command menu or =q= to quit.
 
 #+begin_src emacs-lisp
   (use-package magit
@@ -1606,12 +1613,12 @@ Magit 本体の読み込み前から project のメニューに登録します�
       (add-to-list 'project-switch-commands '(magit-project-status "Magit" ?m) t)))
 #+end_src
 
-** Difftastic で構文を考慮した差分を見る
+** Syntax-aware diffs with Difftastic
 
-外部コマンド =difft= を Emacs から実行できるようにしておきます。
-Magit では =d M-d= で差分を、=d M-c= でコミットの変更を表示します。
-Dired では =M-== でファイルを比較します。直接比較する場合は
-=M-x difftastic-files= または =M-x difftastic-buffers= を使います。
+Make sure Emacs can run the external =difft= executable. In Magit, use
+=d M-d= for a diff and =d M-c= for a commit. In Dired, compare files with
+~M-=~. For direct comparisons, run =M-x difftastic-files= or
+=M-x difftastic-buffers=.
 
 #+begin_src emacs-lisp
   (use-package difftastic
@@ -1622,10 +1629,10 @@ Dired では =M-== でファイルを比較します。直接比較する場合�
     (difftastic-bindings-mode 1))
 #+end_src
 
-* バッファ一覧を Ibuffer に切り替える
+* Buffer management with Ibuffer
 
-標準の =list-buffers= を =ibuffer= に置き換えます。
-=C-x C-b= から、絞り込み・グループ化・一括操作ができるバッファ一覧を開けます。
+=ibuffer= replaces =list-buffers=. Press =C-x C-b= to filter, group and
+operate on multiple buffers.
 
 #+begin_src emacs-lisp
   (use-package ibuffer
@@ -1633,10 +1640,10 @@ Dired では =M-== でファイルを比較します。直接比較する場合�
     :bind ([remap list-buffers] . ibuffer))
 #+end_src
 
-* Imenu の索引を更新する
+* Updating the Imenu index
 
-=imenu-auto-rescan= により、編集後は関数や見出しの索引を作り直します。
-自動更新は Imenu が定めるバッファサイズの上限内で行われます。
+=imenu-auto-rescan= rebuilds the index of functions and headings after
+edits, subject to Imenu's buffer size limit.
 
 #+begin_src emacs-lisp
   (use-package imenu
@@ -1646,20 +1653,20 @@ Dired では =M-== でファイルを比較します。直接比較する場合�
     (imenu-auto-rescan t))
 #+end_src
 
-* Tree-sitter のメジャーモードを優先する
+* Preferring Tree-sitter modes
 
-ファイルを開くときに文法ライブラリを確認し、不足していればインストールするか尋ねます。
-Emacs 31 では組み込みの =treesit-enabled-modes= を =t=、
-=treesit-auto-install-grammar= を =ask= に設定します。
-以下の独自のモード選択処理は Emacs 30.2 向けの互換設定です。
-承諾してインストールできた場合は、そのまま Tree-sitter モードで開きます。
-Emacs 31 で断った場合や失敗した場合の動作は各組み込みモードに従います。
-Emacs 30.2 の互換設定では、断った場合や失敗した場合は従来のモードを使い、
-従来のモードがなければ =fundamental-mode= を使います。
-インストールには Git と C/C++ コンパイラが必要です。
-Emacs 30.2 で取得元が未登録の場合は、インストーラが取得元も尋ねます。
-起動時のダウンロード・コンパイルは行いません。
-Tree-sitter 本体に非対応の Emacs や、同梱されていないモードはスキップします。
+When opening a file, Emacs checks for the grammar and offers to install
+it if missing. Installation needs Git and a C/C++ compiler. Startup
+does not download or compile grammars. Emacs skips unavailable modes
+and builds without Tree-sitter support.
+
+In Emacs 31, =treesit-enabled-modes= is =t= and =treesit-auto-install-grammar=
+is =ask=. Each built-in mode handles a declined or failed installation.
+
+The compatibility code for Emacs 30.2 prompts for a source if none is
+registered. After a successful install, the file opens in its Tree-sitter
+mode. Otherwise Emacs uses the traditional mode or, if unavailable,
+=fundamental-mode=.
 
 #+begin_src emacs-lisp
   (use-package treesit
@@ -1742,12 +1749,12 @@ Tree-sitter 本体に非対応の Emacs や、同梱されていないモード�
                   (add-to-list 'auto-mode-alist (cons pattern selector)))))))))))
 #+end_src
 
-* Emacs Lisp の診断
+* Emacs Lisp diagnostics
 
-Emacs Lisp の編集時に =flymake-mode= を有効にします。
-組み込みの診断機能を利用するため、外部のチェッカーは不要です。
-=C-h .= で診断の詳細、=M-x flymake-show-buffer-diagnostics= で診断一覧を確認できます。
-診断メッセージを行末にも表示し、編集後1.5秒で再診断します。
+=flymake-mode= uses built-in diagnostics for Emacs Lisp. Messages appear
+at the end of the line and refresh 1.5 seconds after an edit. Press
+=C-h .= for details or run =M-x flymake-show-buffer-diagnostics= for the
+full list.
 
 #+begin_src emacs-lisp
   (use-package flymake
@@ -1758,22 +1765,23 @@ Emacs Lisp の編集時に =flymake-mode= を有効にします。
     :hook (emacs-lisp-mode . flymake-mode))
 #+end_src
 
-* Org の表示・操作・タスク記録
+* Org editing, agenda and task capture
 
-- =visual-line-mode=: 長い行を画面幅で折り返します。ファイルに改行は挿入しません。
-- =org-startup-indented=: 見出しの階層に合わせて本文を視覚的に字下げします。空白は挿入しません。
-- =org-return-follows-link=: リンク上の =RET= でリンク先を開きます。
-- =org-special-ctrl-a/e=: =C-a= / =C-e= で見出しやタグを考慮した行頭・行末移動を行います。
-- =org-log-done=: TODO を完了にした時刻を =CLOSED= として記録します。
-- =org-log-into-drawer=: その他のタスク操作のログを =LOGBOOK= ドロワーにまとめます。
-- =org-src-fontify-natively=: ソースコードを言語ごとに色分けします。
-- =org-src-tab-acts-natively=: ソースコード内の =TAB= で言語に応じた字下げを行います。
+Press =C-c a= to open a one-month agenda or =C-c c= to capture a task.
+Both use =~/org/inbox.org=. Choose =t= in Capture to add a TODO under
+the existing =* Tasks= heading.
 
-Org 固有の変数を =:custom= にまとめ、Org 本体の読み込みは必要になるまで遅らせます。
-=~/org/inbox.org= を Agenda の対象と Capture の保存先にします。
-=C-c a= で Agenda、=C-c c= で Capture を開きます。
-Agenda は 1 か月間を表示します。
-Capture では =t= で TODO を既存の =* Tasks= 見出しの下に記録します。
+Org loads on demand. Its =:custom= settings and mode hooks control editing
+and task history.
+
+- =visual-line-mode= wraps long lines without inserting line breaks.
+- =org-startup-indented= visually indents text by heading level.
+- =org-return-follows-link= opens the link at point with =RET=.
+- =org-special-ctrl-a/e= makes =C-a= and =C-e= account for headings and tags.
+- =org-log-done= records completion time in =CLOSED=.
+- =org-log-into-drawer= collects other task logs in a =LOGBOOK= drawer.
+- =org-src-fontify-natively= highlights source blocks by language.
+- =org-src-tab-acts-natively= uses language-specific indentation for =TAB=.
 
 #+begin_src emacs-lisp
   (use-package org
@@ -1798,13 +1806,12 @@ Capture では =t= で TODO を既存の =* Tasks= 見出しの下に記録し�
     (org-src-tab-acts-natively t))
 #+end_src
 
-** 画面端からのタスク入力
+** Capturing tasks from the edge of the frame
 
-[[https://github.com/kn66/org-capture-dock][org-capture-dock]] を =package-vc= で導入します。
-GUI での起動時（デーモンでは最初の GUI フレームを開いたとき）に入力欄を表示します。
-Enter で日付を選び、もう一度 Enter を押すと =~/org/inbox.org= の
-=Tasks= に予定日付きの TODO を登録します。
-=M-x org-capture-dock-toggle= で表示を切り替えます。
+=package-vc= installs [[https://github.com/kn66/org-capture-dock][org-capture-dock]]. The input field appears at GUI
+startup or when a daemon opens its first graphical frame. Press =RET= to
+choose a date, then =RET= again to save a scheduled TODO under =Tasks= in
+=~/org/inbox.org=. Run =M-x org-capture-dock-toggle= to show or hide the dock.
 
 #+begin_src emacs-lisp
   (use-package org-capture-dock
@@ -1827,21 +1834,23 @@ Enter で日付を選び、もう一度 Enter を押すと =~/org/inbox.org= の
                    "* TODO %i\n%U\n") t))
 #+end_src
 
-* Markdown の表示・プレビュー
+* Editing and previewing Markdown
 
-NonGNU ELPA の =markdown-mode= を導入し、Markdown ファイルを GitHub Flavored
-Markdown のモードで開きます。見出しやコードなどを色分けし、長い行は画面幅で
-折り返します。=C-c C-c l= で Emacs 内のライブプレビューを切り替えます。
-入力が 0.8 秒ほど止まるとプレビューが更新されます。未保存の変更も表示され、
-プレビューのために元ファイルを自動保存することはありません。
-プレビュー用 HTML は =.emacs.d/tmp/= に一時ファイルとして作成し、
-プレビュー終了時に削除します。相対パスのリンクや画像は元ファイルの場所を基準にします。
-[[https://github.com/kn66/commonmark-gfm.el][commonmark-gfm.el]] を =package-vc= で導入し、
-外部の Markdown 変換コマンドを使わずに GFM を HTML に変換します。
-Mermaid のコードブロックは PATH 上の Mermaid CLI (=mmdc=) で SVG に変換するため、
-JavaScript を実行しない Emacs 内のプレビューでも表示できます。CLI とその Chromium が必要です。
-初回や図の変更後は変換に時間がかかる場合があります。変換結果はキャッシュされます。
-未導入の環境では起動時にリポジトリから取得します。
+=markdown-mode= from NonGNU ELPA opens Markdown files in GitHub Flavored
+Markdown mode with syntax highlighting and visual wrapping. Press
+=C-c C-c l= to toggle live preview inside Emacs. The preview updates after
+about 0.8 seconds of idle time and includes unsaved edits without writing
+the source file.
+
+Emacs stores temporary HTML in =.emacs.d/tmp/= and removes it when the
+preview closes. Relative links and images resolve from the source directory.
+=package-vc= fetches [[https://github.com/kn66/commonmark-gfm.el][commonmark-gfm.el]] at startup if missing. It converts
+GFM to HTML inside Emacs.
+
+For Mermaid blocks, make the Mermaid CLI (=mmdc=) available on PATH and
+install its Chromium dependency. The CLI produces SVG so the preview
+can display diagrams without running JavaScript. Initial rendering and
+changes to diagrams may take time. Subsequent previews reuse cached output.
 
 #+begin_src emacs-lisp
   (use-package commonmark-gfm
@@ -1862,9 +1871,9 @@ JavaScript を実行しない Emacs 内のプレビューでも表示できま�
     (setq commonmark-gfm-html-include-default-css t
           commonmark-gfm-html-render-mermaid-with-cli t)
     (defvar-local my-markdown-preview-file nil
-      "このバッファのライブプレビュー用一時 HTML ファイル。")
+      "Temporary HTML file for the current buffer's live preview.")
     (defun my-markdown-preview-file-name ()
-      "Emacs の一時ディレクトリにプレビュー用ファイルを作る。"
+      "Create a preview file in the Emacs temporary directory."
       (when buffer-file-name
         (or my-markdown-preview-file
             (let ((directory (locate-user-emacs-file "tmp/")))
@@ -1875,12 +1884,12 @@ JavaScript を実行しない Emacs 内のプレビューでも表示できま�
     (advice-add 'markdown-live-preview-get-filename :override
                 #'my-markdown-preview-file-name)
     (defun my-markdown-preview-forget-file (&rest _)
-      "次回のプレビューでは新しい一時ファイルを使う。"
+      "Use a fresh temporary file for the next preview."
       (setq my-markdown-preview-file nil))
     (advice-add 'markdown-live-preview-remove :after
                 #'my-markdown-preview-forget-file)
     (defun my-markdown-preview-export-without-saving (original &optional output-file)
-      "ライブプレビュー時は元バッファを保存せず OUTPUT-FILE を作る。"
+      "Generate OUTPUT-FILE for live preview without saving the source buffer."
       (if (not markdown-live-preview-currently-exporting)
           (funcall original output-file)
         (require 'url-util)
@@ -1911,14 +1920,14 @@ JavaScript を実行しない Emacs 内のプレビューでも表示できま�
     (advice-add 'markdown-export :around
                 #'my-markdown-preview-export-without-saving)
     (defvar-local my-markdown-preview-timer nil
-      "このバッファのプレビュー更新待ちタイマー。")
+      "Timer for the pending preview update in this buffer.")
     (defun my-markdown-preview-cancel-timer ()
-      "保留中のプレビュー更新を取り消す。"
+      "Cancel the pending preview update."
       (when (timerp my-markdown-preview-timer)
         (cancel-timer my-markdown-preview-timer))
       (setq my-markdown-preview-timer nil))
     (defun my-markdown-preview-update (buffer)
-      "BUFFER のライブプレビューを更新する。"
+      "Refresh the live preview for BUFFER."
       (when (buffer-live-p buffer)
         (with-current-buffer buffer
           (setq my-markdown-preview-timer nil)
@@ -1929,13 +1938,13 @@ JavaScript を実行しない Emacs 内のプレビューでも表示できま�
               (error (message "Markdown プレビュー: %s"
                               (error-message-string err))))))))
     (defun my-markdown-preview-schedule (&rest _)
-      "入力が落ち着いてからプレビューを更新する。"
+      "Schedule a preview update after a pause in typing."
       (my-markdown-preview-cancel-timer)
       (setq my-markdown-preview-timer
             (run-with-idle-timer 0.8 nil #'my-markdown-preview-update
                                  (current-buffer))))
     (defun my-markdown-preview-manage-updates ()
-      "ライブプレビューの開始・終了に合わせて自動更新を切り替える。"
+      "Enable or disable automatic updates when live preview starts or stops."
       (if markdown-live-preview-mode
           (progn
             (add-hook 'after-change-functions #'my-markdown-preview-schedule nil t)
@@ -1948,12 +1957,13 @@ JavaScript を実行しない Emacs 内のプレビューでも表示できま�
     (add-hook 'markdown-live-preview-mode-hook #'my-markdown-preview-manage-updates))
 #+end_src
 
-* Denote によるノート管理
+* Notes with Denote
 
-GNU ELPA の =denote= を導入し、ユーザーフォルダーの =Documents/notes/= にノートを保存します。
-=C-c n n= で新規作成、=C-c n l= でリンク、=C-c n b= で逆リンクを表示します。
-=C-c n r= でファイル名を変更し、=C-c n d= / =C-c n g= でノートの一覧 / 検索を開きます。
-ノートを開いたときのバッファ名をタイトルに短縮し、Dired では Denote のファイル名を色分けします。
+=denote= from GNU ELPA stores notes in =~/Documents/notes/=. Note buffers
+use short titles and Dired highlights Denote filenames.
+
+- =C-c n n= creates a note, =C-c n l= inserts a link and =C-c n b= shows backlinks.
+- =C-c n r= renames a file, =C-c n d= lists notes and =C-c n g= searches them.
 
 #+begin_src emacs-lisp
   (use-package denote
@@ -1970,11 +1980,11 @@ GNU ELPA の =denote= を導入し、ユーザーフォルダーの =Documents/n
     (denote-rename-buffer-mode +1))
 #+end_src
 
-* コードの折りたたみ
+* Code folding
 
-Emacs Lisp、C 系言語、JavaScript のバッファで =hs-minor-mode= を有効にします。
-有効化しただけではコードを隠しません。
-=C-c @ C-h= でブロックを隠し、=C-c @ C-s= で再表示します。
+=hs-minor-mode= starts with all code visible in Emacs Lisp, C-family and
+JavaScript buffers. Press =C-c @ C-h= to hide a block and =C-c @ C-s= to
+show it again.
 
 #+begin_src emacs-lisp
   (use-package hideshow
@@ -1984,11 +1994,11 @@ Emacs Lisp、C 系言語、JavaScript のバッファで =hs-minor-mode= を有�
            (js-mode . hs-minor-mode)))
 #+end_src
 
-* 画面外の対応する括弧を表示する
+* Offscreen matching parentheses
 
-=show-paren-context-when-offscreen= を =overlay= にし、対応する開き括弧が
-画面外にある場合は、その周辺をウィンドウ上部に重ねて表示します。
-=show-paren-mode= を起動時に有効にし、対応する括弧を強調します。
+=show-paren-mode= highlights matching delimiters at startup. With
+=show-paren-context-when-offscreen= set to =overlay=, the top of the window
+shows the context of an opening delimiter that has scrolled out of view.
 
 #+begin_src emacs-lisp
   (use-package paren
@@ -2000,13 +2010,12 @@ Emacs Lisp、C 系言語、JavaScript のバッファで =hs-minor-mode= を有�
     (show-paren-mode +1))
 #+end_src
 
-* ミニバッファと検索の履歴
+* Minibuffer and search history
 
-=history-length= を300にし、履歴の保持数を増やします。
-=history-delete-duplicates= で重複を除きます。
-Savehist の読み込み後に =search-ring= と =regexp-search-ring= を保存対象へ追加し、
-通常の入力履歴に加えて文字列検索と正規表現検索の履歴も次回へ引き継ぎます。
-=savehist-mode= を起動時に有効にし、履歴を保存・復元します。
+=history-length= retains up to 300 entries and =history-delete-duplicates=
+removes duplicates. At startup, =savehist-mode= restores minibuffer history.
+Adding =search-ring= and =regexp-search-ring= to Savehist also preserves
+literal and regular expression searches across sessions.
 
 #+begin_src emacs-lisp
   (use-package savehist
@@ -2021,10 +2030,10 @@ Savehist の読み込み後に =search-ring= と =regexp-search-ring= を保存�
     (savehist-mode +1))
 #+end_src
 
-* 同名ファイルのバッファ名を区別する
+* Distinguishing buffers with the same filename
 
-=uniquify-buffer-name-style= を =forward= にし、同じ名前のファイルを開いた場合に
-=src/config.el= と =tests/config.el= のようなディレクトリ付きの名前で区別します。
+With =uniquify-buffer-name-style= set to =forward=, directory names
+distinguish buffers such as =src/config.el= and =tests/config.el=.
 
 #+begin_src emacs-lisp
   (use-package uniquify
@@ -2034,12 +2043,10 @@ Savehist の読み込み後に =search-ring= と =regexp-search-ring= を保存�
     (uniquify-buffer-name-style 'forward))
 #+end_src
 
-* Ediff のウィンドウ配置
+* Ediff window layout
 
-=ediff-window-setup-function= に =ediff-setup-windows-plain= を指定し、
-比較操作を現在のフレーム内にまとめます。
-=ediff-split-window-function= に =split-window-horizontally= を指定し、
-比較対象を左右に並べます。
+=ediff-setup-windows-plain= keeps the comparison in the current frame.
+=split-window-horizontally= places the buffers side by side.
 
 #+begin_src emacs-lisp
   (use-package ediff
@@ -2050,9 +2057,9 @@ Savehist の読み込み後に =search-ring= と =regexp-search-ring= を保存�
     (ediff-split-window-function #'split-window-horizontally))
 #+end_src
 
-* 右クリックのメニュー
+* Context menus
 
-右クリックで状況に応じたメニューを開きます。
+Right-click to open a menu of actions for the current context.
 
 #+begin_src emacs-lisp
   (use-package mouse
@@ -2062,11 +2069,10 @@ Savehist の読み込み後に =search-ring= と =regexp-search-ring= を保存�
     (context-menu-mode +1))
 #+end_src
 
-* ウィンドウ配置の復元
+* Restoring window layouts
 
-バックアップで利用していた組み込みの Winner を有効にします。
-=C-c <left>= で分割や表示バッファの変更前の配置へ戻り、
-=C-c <right>= で配置をやり直します。バッファ内の編集の Undo とは別の履歴です。
+Winner tracks window layouts separately from text edits. Use =C-c <left>=
+to undo changes to splits or displayed buffers and =C-c <right>= to redo them.
 
 #+begin_src emacs-lisp
   (use-package winner
@@ -2076,13 +2082,14 @@ Savehist の読み込み後に =search-ring= と =regexp-search-ring= を保存�
     (winner-mode +1))
 #+end_src
 
-* ピクセル単位のスクロールとリンク操作
+* Pixel scrolling and clickable links
 
-GUI では =pixel-scroll-precision-mode= によりタッチパッドなどで細かくスクロールできます。
-端末で起動した場合も、後から作成した GUI フレームで利用できます。
-文章では =goto-address-mode=、プログラムでは =goto-address-prog-mode= により、
-URL やメールアドレスを =C-c RET= やマウスの中ボタンで開けるようにします。
-プログラムではコメントと文字列だけを対象にします。
+=pixel-scroll-precision-mode= supports fine-grained touchpad scrolling in
+graphical frames, including those created after starting Emacs in a terminal.
+
+Open URLs and email addresses with =C-c RET= or a middle click.
+=goto-address-mode= covers text buffers. In programming modes,
+=goto-address-prog-mode= limits links to comments and strings.
 
 #+begin_src emacs-lisp
   (use-package pixel-scroll
@@ -2097,9 +2104,9 @@ URL やメールアドレスを =C-c RET= やマウスの中ボタンで開け�
            (prog-mode . goto-address-prog-mode)))
 #+end_src
 
-* 選択範囲の置き換え
+* Replacing a selection
 
-範囲を選択した状態で入力すると、その範囲を置き換えます。
+Typing replaces the active region.
 
 #+begin_src emacs-lisp
   (use-package delsel
@@ -2109,9 +2116,9 @@ URL やメールアドレスを =C-c RET= やマウスの中ボタンで開け�
     (delete-selection-mode +1))
 #+end_src
 
-* 括弧と引用符の自動入力
+* Automatic pairing
 
-括弧や引用符の対応する閉じ文字を自動で入力します。
+=electric-pair-mode= inserts matching closing delimiters and quotes.
 
 #+begin_src emacs-lisp
   (use-package elec-pair
@@ -2121,12 +2128,11 @@ URL やメールアドレスを =C-c RET= やマウスの中ボタンで開け�
     (electric-pair-mode +1))
 #+end_src
 
-* Puni で括弧の対応を保ちながら編集する
+* Keeping delimiters balanced with Puni
 
-[[https://github.com/AmaiKinono/puni][Puni]] をプログラミング用モード、SGML・XML・TeX と =M-:= の入力欄で有効にします。
-MELPA からインストールします。
-=DEL= / =C-d= / =M-DEL= / =M-d= / =C-k= などの削除操作で、括弧や引用符の対応を保ちます。
-対応する閉じ文字の自動入力は、上の =electric-pair-mode= が担当します。
+[[https://github.com/AmaiKinono/puni][Puni]] from MELPA runs in programming modes, SGML, XML, TeX and the =M-:=
+minibuffer. Commands such as =DEL=, =C-d=, =M-DEL=, =M-d= and =C-k= preserve
+balanced delimiters and quotes. =electric-pair-mode= handles insertion.
 
 #+begin_src emacs-lisp
   (use-package puni
@@ -2136,11 +2142,11 @@ MELPA からインストールします。
                       eval-expression-minibuffer-setup) . puni-mode))
 #+end_src
 
-* Expreg で選択範囲を拡大・縮小する
+* Expanding and contracting the region with Expreg
 
-[[https://elpa.gnu.org/packages/expreg.html][Expreg]] を GNU ELPA から導入します。
-=C-== で単語や式などの単位に沿って選択範囲を広げ、=C-+= で前の範囲へ戻します。
-コマンドを実行するまで読み込みを遅らせます。
+[[https://elpa.gnu.org/packages/expreg.html][Expreg]] from GNU ELPA loads on first use. Press ~C-=~ to expand the region
+by units such as words and expressions. Press =C-+= to restore the previous
+selection.
 
 #+begin_src emacs-lisp
   (use-package expreg
@@ -2150,32 +2156,27 @@ MELPA からインストールします。
            ("C-+" . expreg-contract)))
 #+end_src
 
-* Nucleo による補完とインクリメンタル検索
+* Completion and incremental search with Nucleo
 
-=~/Projects/nucleo-completion.el/= にソースがあれば、インストール済みの版より優先します。
-ローカルの変更は Emacs を再起動すると反映されます。
+A checkout in =~/Projects/nucleo-completion.el/= takes precedence over
+the installed version. Restart Emacs to pick up local changes. Without a
+checkout, =package-vc= installs missing copies from the [[https://github.com/kn66/nucleo-completion.el][upstream repository]].
+Update that version with =M-x package-vc-upgrade RET nucleo-completion RET=.
 
-ソースがない環境では、従来どおり未導入なら [[https://github.com/kn66/nucleo-completion.el][公式リポジトリ]]から =package-vc= で取得します。
-VC 版は =M-x package-vc-upgrade RET nucleo-completion RET= で更新できます。
+Completion tries =nucleo= first and falls back to =basic=.
+=nucleo-completion-ensure-module= prepares the Rust module, fetching a
+compatible prebuilt module if needed. The bundled Migemo dictionary
+supports Japanese matching without an external =cmigemo= executable.
 
-通常の補完では =nucleo= を優先し、=basic= をフォールバックとして使います。
-=nucleo-completion-ensure-module= で Rust モジュールを準備します。
-利用可能なモジュールがない場合は、パッケージが対応する配布済みモジュールを取得します。
+Matching remains case-insensitive. For equal scores, recent minibuffer
+inputs or Corfu selections come first. Remaining ties favor shorter
+candidates, then alphabetical order. Highlighting reflects score ranges.
+Category overrides retain the =external= style for candidate retrieval
+and preserve other category settings.
 
-補完候補の日本語 Migemo 照合を有効にします。辞書はモジュールへ同梱されており、
-この補完設定には外部の =cmigemo= は不要です。
-大文字・小文字を区別しない既存設定をそのまま使用します。
-Nucleo のスコアが同点の候補は、ミニバッファの入力履歴、または
-Corfu の選択履歴で新しいものを優先します。履歴でも同順位なら短い候補を先に並べ、
-長さも同じならアルファベット順に並べます。
-スコア帯に応じた候補のハイライトを有効にします。
-
-カテゴリ別の照合方式も同様に調整しますが、候補取得を担当する
-=external= スタイルと、それ以外のカテゴリ設定は維持します。
-
-起動時に =nucleo-completion-isearch-mode= を有効にし、対応版では検索履歴も有効にします。
-通常の =C-s= / =C-r= で日本語の読みをローマ字で入力して検索できます。
-例えば =kensaku= で「検索」が見つかります。
+=nucleo-completion-isearch-mode= starts automatically, along with query
+history on versions that support it. Press =C-s= or =C-r= and type the
+romanized reading of Japanese text. For example, =kensaku= matches =検索=.
 
 #+begin_src emacs-lisp
   (let ((dir (expand-file-name "~/Projects/nucleo-completion.el/")))
@@ -2217,15 +2218,15 @@ Corfu の選択履歴で新しいものを優先します。履歴でも同順�
           (my-nucleo-completion-category-defaults completion-category-defaults)))
 #+end_src
 
-* Avy で画面内の文字や行へ移動する
+* Jumping to visible text and lines with Avy
 
-[[https://github.com/abo-abo/avy][Avy]] を GNU ELPA から導入し、コマンドの実行時に読み込みます。
-=F8= で文字列を入力し、入力を止めると表示されるラベルで移動先を選びます。
-=F9= では画面内の行をラベルで選びます。候補が一つなら直接移動します。
-同じ操作はそれぞれ =M-g j= と =M-g a= でも実行できます。
-候補を選ぶ間は周囲の文字を薄くし、ラベルを太字にします。最初に押す文字は黄色の背景で目立たせます。
-文字列の入力中は一致箇所を水色の背景と下線で示します。
-=C-g= で中止できます。候補の表示範囲や入力待ち時間は Avy の既定値を使います。
+[[https://github.com/abo-abo/avy][Avy]] from GNU ELPA loads on demand. Press =F8= or =M-g j=, type a string,
+pause and select a label. Press =F9= or =M-g a= to select a visible line.
+Avy jumps directly to a single match. Press =C-g= to cancel.
+
+Matches have a light blue background and underline while typing.
+During selection, surrounding text dims and labels appear in bold with
+the first key on yellow. Avy's default scope and timeout apply.
 
 #+begin_src emacs-lisp
   (use-package avy
@@ -2255,13 +2256,15 @@ Corfu の選択履歴で新しいものを優先します。履歴でも同順�
        ((t (:inherit nil :foreground "#17212b" :background "#b6e5ff" :underline t))))))
 #+end_src
 
-* ミニバッファの縦型補完
+* Vertical minibuffer completion
 
-Emacs 組み込みの =fido-vertical-mode= で、ミニバッファの補完候補を分類見出しなしで縦に表示します。
-=C-n= / =C-p= または上下の矢印で候補を選び、=RET= で確定します。
-ファイル名の補完では =RET= で選択したディレクトリに入り、パス末尾の =/= に続けて =DEL= を押すと親ディレクトリに戻れます。
-候補の照合には Nucleo と basic を使い、各コマンドやカテゴリの補完設定も引き継ぎます。
-=C-.= には Embark の操作メニューを割り当てます。
+The built-in =fido-vertical-mode= lists candidates vertically without
+group headings. Use =C-n= and =C-p= or the arrow keys to navigate and
+=RET= to select. For filenames, =RET= enters the selected directory.
+Press =DEL= after a trailing slash to go up one directory.
+
+Matching uses Nucleo and basic while respecting command and category
+settings. Press =C-.= for the Embark action menu.
 
 #+begin_src emacs-lisp
   (use-package icomplete
@@ -2287,11 +2290,11 @@ Emacs 組み込みの =fido-vertical-mode= で、ミニバッファの補完候�
     (fido-vertical-mode +1))
 #+end_src
 
-* 通常のウィンドウ、ミニバッファ、子フレームの角丸枠
+* Rounded borders for windows, the minibuffer and child frames
 
-Emacs 31.1 以降では =~/Projects/rounded-ui/rounded-ui.el= があれば、インストール済みの版より優先します。
-ローカルの変更は Emacs を再起動すると反映されます。
-ソースがない環境では、従来どおり [[https://github.com/kn66/rounded-ui][rounded-ui]] を =package-vc= で導入します。
+On Emacs 31.1 and later, a local =~/Projects/rounded-ui/rounded-ui.el=
+takes precedence over the installed version. Restart Emacs to load local
+changes. Without a checkout, =package-vc= installs [[https://github.com/kn66/rounded-ui][rounded-ui]].
 
 #+begin_src emacs-lisp
   (when (version<= "31.1" emacs-version)
@@ -2310,32 +2313,31 @@ Emacs 31.1 以降では =~/Projects/rounded-ui/rounded-ui.el= があれば、イ
       (rounded-ui-window-mode 1)))
 #+end_src
 
-* バッファ内の補完
+* In-buffer completion
 
-[[https://github.com/minad/corfu#configuration][Corfu README の設定例]]に沿って、バッファ内の =completion-at-point= の候補をポップアップで表示します。
-=M-TAB=、または字下げ済みの位置で =TAB= を押すと手動で補完を開始します。
-候補は最大12件、幅は24〜80文字で表示し、一覧の端から次へ進むと循環します。
-先頭候補を自動選択し、=RET= で確定します。候補のプレビューは無効にします。
-候補の照合には既存の Nucleo と basic を使います。
-ミニバッファでは =fido-vertical-mode= を使います。
-Emacs 30 のポップアップは GUI で利用でき、端末では標準の補完表示にフォールバックします。
-[[https://github.com/minad/corfu#readme][Emacs 31 では端末の子フレームにも対応]]しており、同じ設定で端末にもポップアップを表示できます。
-既存の =global-completion-preview-mode= は表示が重複するため無効にします。
+Following the [[https://github.com/minad/corfu#configuration][Corfu configuration example]], =completion-at-point= displays
+a popup. Start completion with =M-TAB= or press =TAB= on an already
+indented line. The popup shows up to 12 candidates at a width of 24 to
+80 characters. Selection starts on the first candidate and wraps around.
+=RET= accepts the selection.
 
-補完一覧を表示中は次のキーを使います。
+Corfu uses Nucleo and basic for matching. Candidate previews and
+=global-completion-preview-mode= are disabled to avoid duplicate displays.
+The minibuffer keeps =fido-vertical-mode=. On Emacs 30, graphical frames
+use popups and terminals use standard completion. [[https://github.com/minad/corfu#readme][Emacs 31 supports child frames in terminals]], so the same popup settings work there too.
 
-| キー | 操作 |
-|------+------|
-| =C-n= / 下矢印 | 次の候補 |
-| =C-p= / 上矢印 / =Shift-TAB= | 前の候補 |
-| =M-n= / =M-p= | Copilot の提案があればその切り替え、なければ一覧の次 / 前の候補 |
-| =TAB= | 共通部分や選択中の候補を補完 |
-| =RET= | 選択した候補を確定 |
-| =M-q= | 候補に表示された短いキーを入力して直接確定 |
-| =M-h= / =M-g= | 候補の説明 / 定義位置を表示 |
-| =M-t= | 説明ポップアップの表示切り替え |
-| =C-M-v= / =C-M-S-v= | 説明ポップアップを下 / 上へスクロール |
-| =C-g= | 補完を中止 |
+| Key | Action |
+|-----+--------|
+| =C-n= / Down | Next candidate |
+| =C-p= / Up / =Shift-TAB= | Previous candidate |
+| =M-n= / =M-p= | Cycle Copilot suggestions when available, otherwise move through candidates |
+| =TAB= | Complete the common prefix or selected candidate |
+| =RET= | Accept the selected candidate |
+| =M-q= | Accept a candidate by typing its short label |
+| =M-h= / =M-g= | Show documentation or visit the definition |
+| =M-t= | Toggle the documentation popup |
+| =C-M-v= / =C-M-S-v= | Scroll documentation down or up |
+| =C-g= | Cancel completion |
 
 #+begin_src emacs-lisp
   (use-package corfu
@@ -2367,16 +2369,17 @@ Emacs 30 のポップアップは GUI で利用でき、端末では標準の補
     (global-corfu-mode +1))
 #+end_src
 
-** 補完履歴・候補への直接移動・説明表示
+** Completion history, quick selection and documentation
 
-=corfu-history-mode= で選択履歴を記録し、既存の Savehist で次回起動時にも引き継ぎます。
-補完元に並び順の指定がない場合は、最近使った候補を優先します。
-Nucleo や Cape が指定する順序はそのまま使います。
-=corfu-quick= は =M-q= を押したときに読み込み、表示されたキーで候補を直接選択します。
+=corfu-history-mode= records selections and Savehist preserves them across
+sessions. Recent choices come first when the source supplies no ordering.
+Nucleo and Cape keep their own ordering. Pressing =M-q= loads =corfu-quick=
+and displays labels for direct selection.
 
-=corfu-popupinfo-mode= は、候補に説明があれば別のポップアップに表示します。
-初回は1秒、候補を移動した後は0.5秒待って更新し、最大20行まで表示します。
-=M-h= で説明をすぐに表示でき、=M-t= で自動表示を切り替えられます。
+=corfu-popupinfo-mode= shows up to 20 lines of documentation when available.
+It waits one second initially and half a second after changing candidates.
+Press =M-h= to show documentation immediately or =M-t= to toggle automatic
+display.
 
 #+begin_src emacs-lisp
   (use-package corfu-history
@@ -2405,16 +2408,20 @@ Nucleo や Cape が指定する順序はそのまま使います。
     (corfu-popupinfo-mode +1))
 #+end_src
 
-** Cape による補完候補の追加
+** Additional completion sources with Cape
 
-[[https://github.com/minad/cape#configuration][Cape README の設定例]]に沿って、=C-c p= を各補完コマンドのプレフィックスにします。
-=C-c p ?= で一覧を確認できます。各モードの設定が完了した後、モード既定の CAPF と
-=tempel-complete=、=cape-dabbrev= を =cape-capf-super= で組み合わせます。
-モードの補完候補、テンプレート名、バッファ内の単語を同じ候補一覧に表示します。
-=ispell-completion-at-point= は辞書がない環境でエラーになるため、統合対象から除外します。
-CAPF 内の =t= はグローバルの補完関数に展開し、繰り返し設定しても二重に包みません。
-ミニバッファは対象外とし、ファイル名と Org 内の Emacs Lisp コードブロックの
-補完は従来どおり先に試します。Cape は補完の開始位置が同じ候補を統合します。
+Following the [[https://github.com/minad/cape#configuration][Cape configuration example]], =C-c p= prefixes completion
+commands. Press =C-c p ?= to list them.
+
+After mode setup, =cape-capf-super= combines the mode's completion-at-point
+functions (CAPFs) with =tempel-complete= and =cape-dabbrev=. Candidates with
+the same starting position share a list, including template names and words
+from buffers. The setup expands =t= into global CAPFs, avoids wrapping a
+function twice and excludes =ispell-completion-at-point= to avoid errors
+when no dictionary is installed.
+
+Minibuffers are excluded. Filename completion and Emacs Lisp completion
+in Org source blocks still get first priority.
 
 #+begin_src emacs-lisp
   (use-package cape
@@ -2449,20 +2456,20 @@ CAPF 内の =t= はグローバルの補完関数に展開し、繰り返し設�
     (add-hook 'after-change-major-mode-hook #'my-cape-setup-capf))
 #+end_src
 
-** Tempel によるテンプレート
+** Templates with Tempel
 
-[[https://github.com/minad/tempel#configuration][Tempel README の設定例]]に沿って、=M-+= でテンプレート名を補完し、
-=M-*= で一覧から選択して挿入します。通常の補完でも、上記の Cape 設定により
-テンプレート名を他の候補と一緒に選択し、展開できます。
-挿入したテンプレートの入力欄は =M-{= と =M-}= で移動します。
-[[https://github.com/Crandel/tempel-collection#installation][tempel-collection]] のテンプレートも Tempel の読み込み後に利用します。
-Emacs 31.1 以上では [[https://github.com/Crandel/tempel-collection#installation][公式の導入例]]に沿って MELPA 版を使います。
-それ以前（Emacs 30.2 や 31.0 の開発版）では、Emacs 29.1 以上に対応する
-[[https://github.com/Crandel/tempel-collection/commit/e833839e3638b97878247407199f3034d1cf8685][リビジョン e833839]] を =:vc= で取得し、固定します。
-バージョンは起動時に判定するため、職場と自宅で設定ファイルを書き換える必要はありません。
-すでに VC 版を導入済みの環境では、この分岐だけで MELPA 版への入れ替えは行いません。
-Emacs 31.1 以上で MELPA 版へ移行する場合は、=M-x package-delete= で
-=tempel-collection= を削除してから Emacs を再起動します。
+The [[https://github.com/minad/tempel#configuration][Tempel key bindings]] use =M-+= to complete a template name and =M-*= to
+choose one from a list and insert it. Cape also includes templates in
+ordinary completion. Move between fields with =M-{= and =M-}=.
+
+[[https://github.com/Crandel/tempel-collection#installation][tempel-collection]] loads after Tempel. Emacs 31.1 and later follow the
+[[https://github.com/Crandel/tempel-collection#installation][upstream installation instructions]] for MELPA. Earlier versions, including
+30.2 and 31.0 development builds, use =:vc= to pin [[https://github.com/Crandel/tempel-collection/commit/e833839e3638b97878247407199f3034d1cf8685][revision e833839]], which
+supports Emacs 29.1 and later.
+
+The version check runs at startup and leaves existing VC installations
+in place. To switch to MELPA on Emacs 31.1 or later, remove
+=tempel-collection= with =M-x package-delete= and restart Emacs.
 
 #+begin_src emacs-lisp
   (use-package tempel
@@ -2485,25 +2492,27 @@ Emacs 31.1 以上で MELPA 版へ移行する場合は、=M-x package-delete= �
       :demand t))
 #+end_src
 
-* GitHub Copilot による入力補助
+* GitHub Copilot suggestions
 
-[[https://github.com/copilot-emacs/copilot.el][copilot.el]] を MELPA から導入し、プログラミング用および文章用バッファで
-提案を表示します。=C-c TAB= で提案全体、=C-c C-f= または =C-TAB= で次の単語を採用します。
-=TAB= は通常の字下げや補完に使い、Corfu の一覧表示中は Corfu の補完を進めます。
-両方が表示されているときは =C-n= / =C-p= で Corfu の候補を選び、=RET= で確定します。
-=M-n= / =M-p= は Copilot の提案を切り替えます。=C-c M-n= / =C-c M-p= でも切り替えられます。
-初回は =M-x copilot-install-server= と =M-x copilot-login= を実行し、
-GitHub Copilot にサインインしてください。
+This optional block is disabled with =:tangle no=. When enabled, it installs
+[[https://github.com/copilot-emacs/copilot.el][copilot.el]] from MELPA for programming and text buffers. Run
+=M-x copilot-install-server= and =M-x copilot-login= to sign in.
 
-間接バッファでは本文が共有されるため、Copilot の変更追跡は同じ本文につき
-一つだけ有効にします。=org-capture=、=org-tree-to-indirect-buffer=、
-=clone-indirect-buffer= などで複製した直後に追跡状態を分離し、編集するバッファで
-追跡を新しく開始します。元バッファと間接バッファを行き来すると自動で切り替わり、
-Lisp から別バッファを編集する場合も変更前に切り替えます。
-別のバッファで編集された内容は、再開時に全文を送って Copilot に反映します。
-手動で Copilot を無効にしたバッファは、自動再開の対象にしません。
-接続が切れている場合は変更フックからサーバーを起動せず、追跡を停止して本文の編集を
-続けられるようにします。切替時の接続エラーは警告に残し、次の操作で再開を試みます。
+- =C-c TAB= accepts a suggestion. =C-c C-f= or =C-TAB= accepts the next word.
+- =TAB= handles indentation and completion, including Corfu.
+- =C-n= and =C-p= select Corfu candidates. =RET= accepts one.
+- =M-n= and =M-p= cycle Copilot suggestions. =C-c M-n= and =C-c M-p= also work.
+
+Indirect buffers share text. Only one buffer tracks changes for each
+shared text at a time. After =org-capture=, =org-tree-to-indirect-buffer=
+or =clone-indirect-buffer= creates a copy, tracking starts independently
+in the buffer being edited. It follows buffer switches and changes made
+from Lisp. On resuming, Copilot receives the full text to include edits
+from other buffers. Manually disabled buffers stay disabled.
+
+If the connection drops, tracking stops so editing can continue. Change
+hooks leave the server stopped. A connection error during a switch produces
+a warning and the next operation retries.
 
 #+begin_src emacs-lisp :tangle no
   (use-package copilot
@@ -2738,24 +2747,27 @@ Lisp から別バッファを編集する場合も変更前に切り替えます
                 #'my-copilot-indirect-before-command))
 #+end_src
 
-* Gnus のメール一覧と未完了メールの表示
+* Gnus summaries and pending mail
 
-=nnml= のメールは送信日時の古い順に並べ、返信にも =差出人 -> 宛先= と件名を表示します。
-宛先は =To= の先頭を表示し、複数ある場合は =+2= のように残りの人数を添えます。
-古いメールで宛先が表示されない場合は、グループ一覧から =^= でサーバー一覧を開き、
-対象の =nnml= サーバーで =g= を押すと、一覧用の索引を再生成できます。
-返信元を確認するときは、一覧で =T T= を押すと件名の左に枝が出ます。
-もう一度 =T T= を押すと、選んだメールにカーソルを置いたまま日付順に戻ります。
+=nnml= summaries list messages oldest first. Each row shows the sender,
+recipient and subject, including for replies. The first =To= recipient
+appears with a count such as =+2= for additional recipients. If older mail
+lacks recipient information, press =^= in the group buffer and =g= on the
+relevant =nnml= server to rebuild its index.
 
-グループ一覧の =nnvirtual:すべてのメール= を開くと、各 =nnml= グループにある
-今日を含む直近30日間の既読・未読メールを、保存先を添えてまとめて表示します。
-日数は =M-x customize-option RET my-gnus-all-mail-days= で変更できます。
-全期間を探すときは、グループ一覧に戻って =C-u RET= で開きます。件名で絞るには =/ s=、
-差出人で絞るには =/ a=、直前の絞り込みを戻すには =/ w= を使います。
+Press =T T= to show thread branches beside the subject. Press it again to
+restore chronological order while keeping point on the selected message.
 
-=nnml:bogus= に残っている未完了メールを、既読・未読に関係なく全件表示します。
-200件を超えた場合も件数を確認せず読み込み、古いメールを一覧に残します。
-他のグループは既存の表示設定を使います。
+Open =nnvirtual:すべてのメール= (All Mail) to see read and unread messages
+from all =nnml= groups with their source groups. The default window covers
+30 days including today. Adjust it with
+=M-x customize-option RET my-gnus-all-mail-days=. Open the group with
+=C-u RET= for all dates. Limit by subject with =/ s= or sender with =/ a=.
+Undo the last limit with =/ w=.
+
+=nnml:bogus= displays all pending messages regardless of read status.
+Even above 200 messages it skips the count prompt and keeps older mail
+visible. Other groups retain their existing settings.
 
 #+begin_src emacs-lisp
   (defconst my-gnus-all-mail-group "nnvirtual:すべてのメール")
@@ -2901,22 +2913,20 @@ Lisp から別バッファを編集する場合も変更前に切り替えます
                    (gnus-large-newsgroup nil))))
 #+end_src
 
-* Gnus の新着メール通知
+* Gnus new mail notifications
 
-現在の =nnml= と =mail-sources= による受信時に、新着件数をまとめて通知します。
-Windows の GUI Emacs では標準のトレイ通知、Fedora では D-Bus 経由の
-デスクトップ通知を使います。Fedora は D-Bus 対応の Emacs と、ログイン中の
-デスクトップ通知サービスが必要です。
+For =nnml= and =mail-sources=, a single notification shows only the count
+of newly retrieved messages. Previously unread messages and the =spam=
+group are excluded. Graphical Windows Emacs uses tray notifications.
+Fedora requires Emacs with D-Bus support and a running desktop notification
+service in the login session.
 
-=.gnus= の既存の定期受信を、受信後にグループ一覧も更新する処理に切り替えます。
-受信間隔は既存の設定（現在は10分）を引き継ぎます。Gnus を起動したままにしてください。
-手動で受信した場合も通知します。保存済みの未読メールでは通知せず、
-今回新たに取り込んだメールだけを対象にします。=spam= グループは除外します。
-通知には件数だけを表示します。
+Keep Gnus running. The periodic check configured in =.gnus= also refreshes
+the group buffer after retrieval. It keeps the existing interval (ten
+minutes in this setup). Manual retrieval triggers notifications too.
 
-再起動後に =M-x my-gnus-notification-test= で通知表示を確認できます。
-このコマンドはメールを取得しません。受信処理のエラーと区別できるよう、
-通知に失敗した場合は =*Messages*= に理由を表示します。
+After restarting, run =M-x my-gnus-notification-test= to test notifications
+without fetching mail. Check =*Messages*= for notification errors.
 
 #+begin_src emacs-lisp
   (defun my-gnus-update-groups-after-start ()
@@ -2997,19 +3007,20 @@ Windows の GUI Emacs では標準のトレイ通知、Fedora では D-Bus 経�
     (add-hook 'nnmail-post-get-new-mail-hook #'my-gnus-notification-end))
 #+end_src
 
-* Gnus のアドレス帳と送信元アドレス
+* Gnus contacts and sender addresses
 
-GNU ELPA の BBDB を Gnus と Message に接続します。既存の =bbdb= ファイルを
-アドレス帳として使い、閲覧したメールと送信したメールから連絡先を登録・更新します。
-迷惑メールの =spam= グループでは新規登録しません。
-曖昧な名前やアドレスの統合は BBDB の確認を残します。
-=C-c b b= でアドレス帳を開き、=C-c b c= でメールの宛先欄を補完できます。
-宛先欄の通常の補完にも BBDB の候補を出し、本文では従来の Corfu 補完を使います。
+BBDB from GNU ELPA integrates with Gnus and Message. It uses the existing
+=bbdb= file and adds or updates contacts from viewed and sent messages.
+The =spam= group skips new contacts. BBDB asks before merging ambiguous
+names or addresses.
 
-自分のアドレスは Gnus の設定にある =user-mail-address= と、将来
-=gnus-posting-styles= に追加する =address= から取得します。返信時は元メールの
-宛先に一致するアドレスを =From= に選びます。新規メールの送信元は Gnus の
-既存設定に従います。
+Press =C-c b b= to open the address book or =C-c b c= to complete a recipient.
+Ordinary completion also offers BBDB candidates in recipient fields.
+The message body keeps Corfu completion.
+
+Gnus takes your addresses from =user-mail-address= and =address= entries
+in =gnus-posting-styles=. Replies use the address that matches an original
+recipient as =From=. New messages follow the existing Gnus settings.
 
 #+begin_src emacs-lisp
   (use-package bbdb
@@ -3064,14 +3075,13 @@ GNU ELPA の BBDB を Gnus と Message に接続します。既存の =bbdb= フ
     (message-alternative-emails #'my-gnus-own-address-p))
 #+end_src
 
-* gptel による AI チャット
+* AI chat with gptel
 
-[[https://github.com/karthink/gptel][gptel]] を NonGNU ELPA から導入します。
-=M-x gptel= でチャットを開き、バッファ内の =C-c RET= で送信します。
-チャットの接続先には GitHub Copilot を既定で選びます。OpenAI の API キーは不要です。
-初回の送信時に GitHub へのログインを案内されます。必要なら
-=M-x gptel-gh-login= から手動でログインできます。
-モデルは gptel の Copilot 用一覧から選択できます。
+This optional block is disabled with =:tangle no=. When enabled, it installs
+[[https://github.com/karthink/gptel][gptel]] from NonGNU ELPA. Open a chat with =M-x gptel= and send a message
+with =C-c RET=. GitHub Copilot is the default backend. No OpenAI API key
+is needed. The first request prompts for GitHub sign-in. You can also run
+=M-x gptel-gh-login= manually. Choose a model from gptel's Copilot list.
 
 #+begin_src emacs-lisp :tangle no
   (use-package gptel
@@ -3083,105 +3093,101 @@ GNU ELPA の BBDB を Gnus と Message に接続します。既存の =bbdb= フ
     (setq gptel-backend (gptel-make-gh-copilot "Copilot")))
 #+end_src
 
-* Consult による検索と移動
+* Search and navigation with Consult
 
-[[https://github.com/minad/consult#use-package-example][Consult README の use-package 設定例]]に沿って、GNU ELPA から導入します。
-=fido-vertical-mode= による候補表示と Nucleo による照合を利用します。
-キー割り当てからコマンドを遅延読み込みし、レジスタと xref の連携は
-=:init= で起動時から有効にします。
+This setup follows the [[https://github.com/minad/consult#use-package-example][Consult use-package example]] and installs Consult
+from GNU ELPA. =fido-vertical-mode= displays candidates and Nucleo matches
+them. Key bindings load commands on demand. Register and xref integration
+start immediately through =:init=.
 
-** キー割り当て
+** Key bindings
 
-README の設定例を基本に、ファイル名検索は fd、本文検索は ripgrep に揃えます。
-主な操作は次のとおりです。
+Use =fd= for filenames and ripgrep for file contents by default.
 
-- =C-c M-x=: 現在のモードのコマンド、=C-c h=: 履歴、=C-c k=: キーボードマクロを選択します。
-- =C-c m=: man ページ、=C-c i=: Info マニュアルを検索します。
-- =C-x b=: バッファ・最近使ったファイル・ブックマークから選択します。
-  =C-x 4 b= / =C-x 5 b= / =C-x t b= は別ウィンドウ・フレーム・タブで開きます。
-- =C-x r b=: ブックマーク、=C-x p b=: プロジェクト内のバッファ、
-  =C-x M-:=: 実行済みの複合コマンドを選択します。
-- =M-#= / =M-'= / =C-M-#=: レジスタの読み込み・保存・選択を行います。
-- =M-y=: キルリングから選択します。直前の操作が yank の場合はその内容を置き換えます。
-- =M-g g= / =M-g M-g=: 行番号、=M-g i= / =M-g I=: 現在／複数バッファの Imenu へ移動します。
-- =M-g e= / =M-g r= / =M-g f=: コンパイルエラー・Grep の一致・Flymake 診断へ移動します。
-- =M-g o= / =M-g m= / =M-g k=: アウトライン・マーク・グローバルマークへ移動します。
-- =M-s d= / =M-s c=: fd / locate でファイルを探します。
-- =M-s g= は =consult-ripgrep=、=M-s G= は =consult-git-grep= で本文を検索します。
-  検索範囲はいずれも
-  プロジェクト内（プロジェクト外では現在のディレクトリ）です。
-- =M-s r=: 現在のディレクトリ以下を、サブディレクトリも含めて ripgrep で検索します。
-  起点はバッファの =default-directory= とし、プロジェクトルートへは移動しません。
-- =M-s l= / =M-s L=: 現在／複数バッファの行を検索します。
-- =M-s k= / =M-s u=: 一致する行だけを残す／一時的に表示します。
-  =M-s k= はバッファの内容を変更します。
-- =M-s e=: Isearch の履歴を選択します。Isearch 中は =M-e= からも使え、
-  =M-s l= / =M-s L= で検索文字列を引き継いで行検索へ移れます。
-- ミニバッファ内の =M-s= / =M-r=: 入力履歴を選択します。
+| Key | Action |
+|-----+--------|
+| =C-c M-x= / =C-c h= / =C-c k= | Choose a mode command, history entry or keyboard macro |
+| =C-c m= / =C-c i= | Search man pages or Info manuals |
+| =C-x b= | Choose a buffer, recent file or bookmark |
+| =C-x 4 b= / =C-x 5 b= / =C-x t b= | Open in another window, frame or tab |
+| =C-x r b= / =C-x p b= / =C-x M-:= | Choose a bookmark, project buffer or previous complex command |
+| =M-#= / =M-'= / =C-M-#= | Load, store or select a register |
+| =M-y= | Choose from the kill ring, replacing a preceding yank |
+| =M-g g= / =M-g M-g= | Go to a line number |
+| =M-g i= / =M-g I= | Use Imenu in one or several buffers |
+| =M-g e= / =M-g r= / =M-g f= | Jump to a compilation error, grep match or Flymake diagnostic |
+| =M-g o= / =M-g m= / =M-g k= | Jump to a heading, local mark or global mark |
+| =M-s d= / =M-s c= | Find files with fd or locate |
+| =M-s g= / =M-s G= | Search with =consult-ripgrep= or =consult-git-grep= |
+| =M-s r= | Search recursively from the current directory with ripgrep |
+| =M-s l= / =M-s L= | Search lines in one or several buffers |
+| =M-s k= / =M-s u= | Keep matching lines or display them temporarily |
+| =M-s e= | Select from Isearch history |
+| =M-s= / =M-r= in the minibuffer | Select from input history |
 
-** プレビューと候補の絞り込み
+=M-s g= and =M-s G= use the project root or the current directory outside
+a project. =M-s r= always starts at the buffer's =default-directory=.
+*M-s k edits the buffer.* Use =M-s u= for a temporary view.
 
-レジスタのプレビューを Consult の表示へ置き換え、0.5 秒後に表示します。
-xref による参照・定義の候補も Consult で選択します。
-テーマは 0.2 秒、ファイルを読み込む検索やブックマークなどは 0.4 秒待って
-プレビューし、バッファ内の行検索などは即座にプレビューします。
-=C-g= で選択を取り消せます。
+During Isearch, =M-e= opens search history. Use =M-s l= or =M-s L= to
+continue with the current query in a line search.
 
-=<= に続けてカテゴリのキーを押すと候補を絞り込めます。
-=consult-buffer= では =b SPC= でバッファ、=f SPC= で最近使ったファイルに
-絞り込むこともできます。絞り込みキーの候補は既存の which-key で確認できます。
+** Previews and narrowing
 
-** 外部コマンドと検索式
+Consult previews registers after 0.5 seconds and handles xref references
+and definitions. Theme previews wait 0.2 seconds. Bookmarks and searches
+that read files wait 0.4 seconds. In-buffer line searches preview immediately.
+Press =C-g= to cancel.
 
-=M-s g= / =M-s r= は =rg=、=M-s d= は =fd=、=M-s c= は =locate= と検索用データベース、
-=C-c m= は =man= の外部コマンドを使用します。
+Press =<= followed by a category key to narrow the candidates. In
+=consult-buffer=, =b SPC= limits results to buffers and =f SPC= to recent
+files. Pause to see the narrowing keys in which-key.
 
-=fd= と =rg= は標準で =.gitignore= と =.ignore= の除外ルールを尊重します。
-Git プロジェクトでは =.gitignore= に =node_modules/= を記載しておくと、
-依存ライブラリを検索対象から外せます。Git 管理の対象を変えずに検索だけで除外する場合や、
-Git 管理外のディレクトリでは =.ignore= に記載します。
-=node_modules= という名前だけで自動的に除外されるわけではありません。
+** External tools and search syntax
 
-grep 系コマンドでは =#検索式#絞り込み= の前半を外部コマンドへ渡し、
-後半を Nucleo で照合します。日本語の Migemo 照合はこの後半や
-=consult-line= などの Emacs 内の候補に対して働きます。
+=M-s g= and =M-s r= require =rg=. Install =fd= for =M-s d=, =locate= and its
+database for =M-s c=, and =man= for =C-c m=.
 
-=fd= と =rg= のプロセス出力は UTF-8 に指定します。ファイル名の区切りに NUL を含む
-検索結果では文字コードの自動判定が働かず、日本語のファイル名や本文が
-=\343\201...= のように表示されることがあるためです。
-Windows で検索語を渡すときはシステムの文字コードを使い、日本語の引数が
-文字化けしないようにします。
+By default, =fd= and =rg= respect =.gitignore= and =.ignore=. To skip project
+dependencies, add =node_modules/= to =.gitignore=. For search-only exclusions
+or directories outside Git, use =.ignore=. The directory name alone does
+not exclude it.
 
-=M-x consult-find= は、任意の配置先の設定を優先します。未指定の場合は Scoop の Git に
-同梱された GNU find がある場合にそれを使います。Windows 標準の =find.exe= は
-別用途のコマンドであり、ファイル名検索には使えません。
-リモートディレクトリでは接続先の =find= を使います。
+In grep commands, type =#pattern#filter=. The external program receives the
+pattern and Nucleo applies the filter. Japanese Migemo matching works on
+the filter and on candidates inside Emacs, including =consult-line=.
 
-Windows の =M-x consult-grep= やカレントディレクトリ用の grep 検索も、
-任意の配置先の設定を優先し、未指定の場合は Scoop の Git に同梱された GNU grep があれば
-それを使います。UTF-8 の検索結果と日本語ファイル名を正しく受け取ります。
-リモートディレクトリでは接続先の =grep= を使います。
-GNU grep には ripgrep の =--encoding= に相当する変換指定がないため、
-CP932 などを指定して検索するときは次の専用 ripgrep コマンドを使います。
+Output from =fd= and =rg= uses UTF-8. NUL separators in search output can
+confuse encoding detection and make Japanese filenames or text appear as
+=\343\201...=. On Windows, search arguments use the system encoding to
+preserve Japanese text.
 
-** 文字コードを選んで ripgrep 検索する
+On Windows, =M-x consult-find= prefers a custom executable path, then GNU
+find from Scoop's Git installation when available. Windows =find.exe=
+searches text and cannot perform this filename search. =M-x consult-grep=
+and current-directory grep follow the same preference for GNU grep and
+read UTF-8 results, including Japanese filenames. Remote directories use
+the remote host's =find= and =grep=.
 
-=M-x my-consult-ripgrep-with-encoding= は、検索の前に対象ファイルの文字コードを
-Emacs 標準の =read-coding-system= で毎回尋ねます。通常の文字コード一覧から
-=utf-8=、=cp932=、=euc-jp= などを選べます。
-最初の既定値は =utf-8= で、次回からは前回の選択を既定値にします。
-選択は Savehist で保存し、Emacs の再起動後も引き継ぎます。
-=C-u M-x my-consult-ripgrep-with-encoding= では検索先も指定できます。
+GNU grep lacks ripgrep's =--encoding= conversion option. For files in
+CP932 and similar encodings, use the command below.
 
-選択した Emacs の名前を ripgrep の名前へ変換し、対応を確認してから検索します。
-たとえば =cp932= は =shift_jis= に変換します。=-dos= / =-unix= などの改行形式は
-検索用の文字コード指定から除きます。Emacs 独自の形式など、ripgrep が対応しない
-ものを選んだ場合は検索せずに通知します。実際の変換規則は ripgrep に従うため、
-Emacs の同名の形式と細部が異なる場合があります。
+** Choosing a file encoding for ripgrep
 
-選んだ文字コードはその検索だけに適用し、結果は UTF-8 で受け取ります。
-元ファイルは変更しません。UTF-8 と CP932 が混在する場合は、各文字コードで
-検索してください。この文字コード指定は =M-s g= / =M-s r= には影響しません。
+=M-x my-consult-ripgrep-with-encoding= prompts with =read-coding-system=
+before each search. Choose an Emacs coding system such as =utf-8=, =cp932=
+or =euc-jp=. The first default is =utf-8=. Savehist remembers the last choice
+across sessions. Use =C-u M-x my-consult-ripgrep-with-encoding= to choose
+the search directory as well.
+
+The command translates Emacs names to ripgrep names, for example =cp932=
+to =shift_jis=, and strips line ending suffixes such as =-dos= and =-unix=.
+It checks support before searching and reports unsupported encodings.
+Conversion follows ripgrep's rules, which may differ slightly from Emacs.
+
+The encoding applies to one search. Results arrive as UTF-8 and the files
+stay unchanged. For a mix of UTF-8 and CP932, search once per encoding.
+The choice leaves =M-s g= and =M-s r= unchanged.
 
 #+begin_src emacs-lisp
   (use-package consult
@@ -3349,15 +3355,16 @@ Emacs の同名の形式と細部が異なる場合があります。
     (setq consult-narrow-key "<"))
 #+end_src
 
-* Consult でディレクトリを選ぶ
+* Choosing directories with Consult
 
-[[https://github.com/karthink/consult-dir][consult-dir]] を MELPA から導入し、=C-x C-d= で
-プロジェクトや最近開いたファイルの親ディレクトリを選んで =consult-find= で検索します。
-最近使ったディレクトリの候補には、起動時に有効にしている =recentf-mode= の履歴を使います。
-さらに consult-dir で選んだディレクトリと Dired で開いたディレクトリを最大1000件記録し、
-ファイルを開いていなくても候補に表示します。この履歴は Savehist で次回起動時に復元します。
-ファイル名の補完中にも同じキーでディレクトリを切り替えられます。
-候補表示には =fido-vertical-mode= と Consult を使います。
+[[https://github.com/karthink/consult-dir][consult-dir]] from MELPA binds =C-x C-d= to choose a project directory or
+a recent file's parent and search it with =consult-find=. During filename
+completion, the same key changes directories.
+
+Candidates come from =recentf-mode= and a separate history of up to 1,000
+directories selected in consult-dir or opened in Dired, even if no file
+was opened there. Savehist restores this history on startup. Consult and
+=fido-vertical-mode= display the candidates.
 
 #+begin_src emacs-lisp
   (use-package consult-dir
@@ -3368,11 +3375,11 @@ Emacs の同名の形式と細部が異なる場合があります。
            ("C-x C-d" . consult-dir))
     :init
     (defvar my-consult-dir-history nil
-      "consult-dir と Dired で選択したディレクトリの履歴。")
+      "History of directories selected in consult-dir and Dired.")
     (put 'my-consult-dir-history 'history-length 1000)
     (add-to-list 'savehist-additional-variables 'my-consult-dir-history)
     (defun my-consult-dir-remember (directory)
-      "DIRECTORY を履歴に追加し、そのまま返す。"
+      "Add DIRECTORY to the history and return it unchanged."
       (when (and (stringp directory) (not (string-empty-p directory)))
         (let ((history-delete-duplicates t))
           (add-to-history 'my-consult-dir-history
@@ -3381,7 +3388,7 @@ Emacs の同名の形式と細部が異なる場合があります。
                           1000)))
       directory)
     (defun my-consult-dir-remember-dired ()
-      "Dired で表示したディレクトリを履歴に追加する。"
+      "Add the directory displayed in Dired to the history."
       (my-consult-dir-remember default-directory))
     (add-hook 'dired-mode-hook #'my-consult-dir-remember-dired)
     :config
@@ -3391,22 +3398,26 @@ Emacs の同名の形式と細部が異なる場合があります。
         :category file
         :face consult-file
         :items (lambda () my-consult-dir-history))
-      "選択したディレクトリの履歴を consult-dir の候補にする。")
+      "Offer previously selected directories as consult-dir candidates.")
     (add-to-list 'consult-dir-sources 'consult-dir--source-recentf t)
     (add-to-list 'consult-dir-sources 'my-consult-dir--source-history t)
     (advice-add 'consult-dir--pick :filter-return #'my-consult-dir-remember))
 #+end_src
 
-* カレントディレクトリの検索と SQL 用の一覧変換
+* Local directory searches and SQL lists
 
-バックアップにあった小さなコマンドを =lisp/my-editing-commands.el= にまとめます。
-=M-s R= で現在のディレクトリ以下を ripgrep、=M-s M-g= で grep 検索します。
-=M-s R= の検索範囲は =M-s r= と同じです。プロジェクト全体を検索する =M-s g= と使い分けられます。
-追加のパッケージは不要で、検索には既存の Consult と外部の =rg= / =grep= を使います。
+These extra commands require a local =lisp/my-editing-commands.el= file
+that is not included in this repository. The regular =M-s r= and =M-s g=
+bindings above work independently.
 
-行ごとの値を選択して =M-x my-replace-region-with-in-clause= を実行すると、
-=IN ('A', 'B')= の形に変換します。空行と重複を除き、引用符は SQL 用にエスケープします。
-変換は通常の Undo で一度に戻せます。値をクエリへ手動で貼り付ける作業用です。
+With the local library installed, =M-s R= runs ripgrep and =M-s M-g= runs
+grep recursively from the current directory using Consult. =M-s R= has
+the same scope as =M-s r=. Use =M-s g= for the whole project.
+
+Select one value per line and run =M-x my-replace-region-with-in-clause=
+to produce a list such as =IN ('A', 'B')= for pasting into a SQL query.
+The command removes blank lines and duplicates and escapes quotes.
+One undo restores the original region.
 
 #+begin_src emacs-lisp
   (use-package my-editing-commands
@@ -3417,12 +3428,11 @@ Emacs の同名の形式と細部が異なる場合があります。
            ("M-s M-g" . my-consult-grep-current-directory)))
 #+end_src
 
-* Marginalia による補完候補の注釈
+* Completion annotations with Marginalia
 
-[[https://github.com/minad/marginalia#configuration][Marginalia README]] に沿って GNU ELPA から導入し、
-ファイル情報やコマンドの説明などを補完候補に表示します。
-=fido-vertical-mode= と組み合わせて使えます。ミニバッファの =M-A= で
-注釈の詳細度を切り替えたり、注釈を非表示にしたりできます。
+[[https://github.com/minad/marginalia#configuration][Marginalia]] from GNU ELPA adds file details, command descriptions and
+other annotations alongside candidates in =fido-vertical-mode=. Press
+=M-A= in the minibuffer to cycle through detail levels or hide annotations.
 
 #+begin_src emacs-lisp
   (use-package marginalia
@@ -3434,17 +3444,19 @@ Emacs の同名の形式と細部が異なる場合があります。
     (marginalia-mode +1))
 #+end_src
 
-* Embark による候補やポイント上の操作
+* Acting on candidates and objects at point with Embark
 
-[[https://github.com/oantolin/embark#installation][Embark README]] に沿って GNU ELPA から導入します。
-=C-.= でミニバッファの選択候補やポイント上の対象に応じた操作を選び、
-=C-;= で対象の既定の操作を実行します。=C-h B= はキー割り当ての一覧です。
-=C-.= の後に =S= で候補を一覧バッファに集め、=E= で候補に適したモードへ
-書き出せます。=fido-vertical-mode= で選択した候補を操作の対象にできます。
+[[https://github.com/oantolin/embark#installation][Embark]] from GNU ELPA offers actions for the selected minibuffer candidate
+or the object at point. It also works with =fido-vertical-mode=.
 
-プレフィックスキーの後の =C-h= は補完付きのキー一覧を開きます。
-既存の which-key は、プレフィックス入力後に待ったときの案内を引き続き表示します。
-後述の which-key 設定では、=C-h= を Embark に任せるようにします。
+- =C-.= opens the action menu and =C-;= runs the default action.
+- =C-h B= lists key bindings.
+- =C-. S= collects candidates in a buffer.
+- =C-. E= exports candidates to a suitable major mode.
+
+After a prefix, =C-h= opens a key list with completion. Pausing after the
+prefix still shows which-key hints. The which-key settings below leave
+=C-h= to Embark.
 
 #+begin_src emacs-lisp
   (use-package embark
@@ -3458,9 +3470,8 @@ Emacs の同名の形式と細部が異なる場合があります。
     (setq prefix-help-command #'embark-prefix-help-command))
 #+end_src
 
-Embark と Consult を連携させる =embark-consult= も GNU ELPA から導入します。
-Consult の検索結果を書き出せるようになり、候補一覧では対応する候補を
-ポイントの移動に合わせてプレビューします。
+=embark-consult= from GNU ELPA adds export support for Consult searches
+and previews supported candidates as point moves in a collection buffer.
 
 #+begin_src emacs-lisp
   (use-package embark-consult
@@ -3470,19 +3481,19 @@ Consult の検索結果を書き出せるようになり、候補一覧では対
     :hook (embark-collect-mode . consult-preview-at-point-mode))
 #+end_src
 
-* Grep の検索結果を編集する
+* Editing grep results
 
-Emacs 31 では組み込みの =grep-edit-mode= を使います。追加パッケージは不要です。
-=M-s g= などで検索し、ミニバッファ内で =C-. E= を押して結果を Grep バッファへ書き出します。
-書き出したバッファで =e= （=grep-change-to-grep-edit-mode=）を押すと、
-一致行の本文を編集できます。ファイル名と行番号は編集できません。
+On Emacs 31, search with =M-s g= or a similar command. Press =C-. E= in
+the minibuffer to export matches to a Grep buffer. Press =e=
+(=grep-change-to-grep-edit-mode=) to edit matching text. Filenames and
+line numbers remain read-only.
 
-編集は元ファイルのバッファへ即時反映されます。=C-c C-c= で Grep モードへ戻りますが、
-ディスクへの保存は行いません。元ファイルのバッファで保存するか、=C-x s= で
-対象を確認しながら保存してください。編集終了時にまとめて反映する仕組みではありません。
+*Edits affect the source buffers immediately.* Press =C-c C-c= to return
+to Grep mode. This leaves changes unsaved on disk. Save the source buffers
+individually or review them with =C-x s=.
 
-Grep は遅延読み込みし、編集コマンドがある場合だけ =e= を設定します。
-Emacs 30.2 では編集機能を追加せず、従来どおり検索と結果の書き出しを利用します。
+Grep loads on demand. The =e= binding requires the built-in editing command.
+Emacs 30.2 retains search and export without adding an editing package.
 
 #+begin_src emacs-lisp
   (use-package grep
@@ -3493,12 +3504,12 @@ Emacs 30.2 では編集機能を追加せず、従来どおり検索と結果の
       (keymap-set grep-mode-map "e" #'grep-change-to-grep-edit-mode)))
 #+end_src
 
-* 編集履歴を Vundo でたどる
+* Navigating undo history with Vundo
 
-GNU ELPA の Vundo は、現在のバッファの編集履歴を木として表示します。
-=C-x u= または =M-x vundo= で開き、=f= / =b= で前後、=n= / =p= で分岐を移動します。
-=RET= で選択した状態を確定し、=q= または =C-g= では変更を取り消して終了します。
-通常の =C-/= による undo もそのまま使えます。
+Vundo from GNU ELPA shows the current buffer's edit history as a tree.
+Open it with =C-x u= or =M-x vundo=. Move forward or backward with =f= or
+=b= and between branches with =n= or =p=. Press =RET= to keep the selected
+state or =q= or =C-g= to cancel. Ordinary undo remains available on =C-/=.
 
 #+begin_src emacs-lisp
   (use-package vundo
@@ -3507,11 +3518,11 @@ GNU ELPA の Vundo は、現在のバッファの編集履歴を木として表�
     :bind ("C-x u" . vundo))
 #+end_src
 
-* 変更箇所を diff-hl で表示する
+* Marking changes with diff-hl
 
-GNU ELPA の diff-hl は、バージョン管理下のファイルで保存済みの変更を表示します。
-GUI ではフリンジを使用し、端末では既定のマージンへのフォールバックを使用します。
-変更箇所の移動には =C-x v [= と =C-x v ]= を使えます。
+diff-hl from GNU ELPA marks saved changes in version-controlled files.
+Graphical frames use the fringe and terminals fall back to the margin.
+Jump between changes with =C-x v [= and =C-x v ]=.
 
 #+begin_src emacs-lisp
   (use-package diff-hl
@@ -3524,10 +3535,11 @@ GUI ではフリンジを使用し、端末では既定のマージンへのフ�
     (global-diff-hl-mode 1))
 #+end_src
 
-* ファイルの自動再読み込み
+* Automatically reloading changed files
 
-ディスク上で変更されたファイルなどを自動で再読み込みします。
-=global-auto-revert-non-file-buffers= で、Dired などの対応バッファも対象にします。
+Auto Revert reloads files that change on disk.
+=global-auto-revert-non-file-buffers= extends this to supported buffers
+such as Dired.
 
 #+begin_src emacs-lisp
   (use-package autorevert
@@ -3539,9 +3551,9 @@ GUI ではフリンジを使用し、端末では既定のマージンへのフ�
     (global-auto-revert-mode +1))
 #+end_src
 
-* 長い行への対策
+* Handling long lines
 
-極端に長い行を含むファイルで、編集の負荷を抑えます。
+Reduce editing overhead in files with exceptionally long lines.
 
 #+begin_src emacs-lisp
   (use-package so-long
@@ -3551,9 +3563,9 @@ GUI ではフリンジを使用し、端末では既定のマージンへのフ�
     (global-so-long-mode +1))
 #+end_src
 
-* 単語内の移動と編集
+* Subword movement and editing
 
-camelCase などの語の境界を単語移動・編集で認識します。
+Word commands recognize boundaries within names such as =camelCase=.
 
 #+begin_src emacs-lisp
   (use-package subword
@@ -3563,10 +3575,10 @@ camelCase などの語の境界を単語移動・編集で認識します。
     (global-subword-mode +1))
 #+end_src
 
-* 最近開いたファイル
+* Recent files
 
-最近開いたファイルの履歴を記録します。
-=recentf-max-saved-items= で最大1024件を保存します。
+Recentf records recently opened files. =recentf-max-saved-items= limits
+the saved list to 1,024 entries.
 
 #+begin_src emacs-lisp
   (use-package recentf
@@ -3578,9 +3590,9 @@ camelCase などの語の境界を単語移動・編集で認識します。
     (recentf-mode +1))
 #+end_src
 
-* コマンドの繰り返し
+* Repeating commands
 
-対応するコマンドを、短いキー操作で続けて実行できるようにします。
+Repeat mode lets compatible commands run again with shorter key sequences.
 
 #+begin_src emacs-lisp
   (use-package repeat
@@ -3593,9 +3605,9 @@ camelCase などの語の境界を単語移動・編集で認識します。
       (advice-add 'repeat-exit :after #'my-ime-after-repeat-exit)))
 #+end_src
 
-* カーソル位置の復元
+* Restoring point
 
-ファイルを開き直すとき、前回のカーソル位置を復元します。
+Reopening a file restores the previous cursor position.
 
 #+begin_src emacs-lisp
   (use-package saveplace
@@ -3605,9 +3617,9 @@ camelCase などの語の境界を単語移動・編集で認識します。
     (save-place-mode +1))
 #+end_src
 
-* キー操作の候補表示
+* Key hints
 
-キーの接頭辞を入力して待つと、続くキーの候補を表示します。
+Pause after typing a prefix to see possible next keys.
 
 #+begin_src emacs-lisp
   (use-package which-key
@@ -3620,11 +3632,12 @@ camelCase などの語の境界を単語移動・編集で認識します。
     (which-key-mode +1))
 #+end_src
 
-* Emacs サーバー
+* Emacs server
 
-対話的に起動したとき、同名のサーバーが動いていなければ =server-mode= を有効にします。
-デーモンなどがすでに起動している場合、=emacsclient= は引き続き既存のサーバーに接続します。
-バッチ実行ではサーバーを起動しません。
+Interactive sessions enable =server-mode= if no server with the same name
+is running. If a daemon or another server already owns that name,
+=emacsclient= continues to connect to it. Batch sessions skip startup of
+the server.
 
 #+begin_src emacs-lisp
   (use-package server
@@ -3636,13 +3649,14 @@ camelCase などの語の境界を単語移動・編集で認識します。
       (server-mode +1)))
 #+end_src
 
-* Customize の保存値を読み込む
+* Loading saved Customize settings
 
-=custom-file= は先頭で =custom.el= に設定しています。
-手書きの設定を読み込んだ後で保存値を適用し、Customize からの変更を優先します。
-=custom.el= が未作成の環境でも起動できます。
-=package-autoremove= で使用中のパッケージが削除されないよう、
-保存済みの選択に =:ensure= と =:vc= で指定したパッケージを追加します。
+The configuration sets =custom-file= to =custom.el= near the top. Loading
+it last gives saved Customize values precedence. Startup also works before
+the file exists.
+
+Packages declared with =:ensure= or =:vc= join the saved selection so
+=package-autoremove= keeps packages used by this configuration.
 
 #+begin_src emacs-lisp
   (load custom-file 'noerror 'nomessage)
@@ -3650,9 +3664,9 @@ camelCase などの語の境界を単語移動・編集で認識します。
         (delete-dups (append my-declared-packages package-selected-packages nil)))
 #+end_src
 
-* 生成ファイルの末尾
+* End of the generated file
 
-Emacs Lisp ファイルの終端を示します。
+The following line marks the end of =init.el=.
 
 #+begin_src emacs-lisp
   ;;; init.el ends here
