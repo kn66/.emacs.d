@@ -32,6 +32,7 @@ recentf
 recentf.eld
 skk-get-jisyo/
 tests/*
+!tests/my-copy-masked-tests.el
 tmp/
 tramp
 transient/

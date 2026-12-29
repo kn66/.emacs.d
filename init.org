@@ -6,7 +6,8 @@
 * このファイルの使い方
 
 このファイルを Emacs 設定の編集元とします。各節の説明に続く Emacs Lisp を
-上から順に =init.el= へ書き出します。設定は機能ごとの =use-package= 宣言にまとめています。
+上から順に =init.el= へ書き出します。個人情報を伏せる処理は
+=lisp/my-copy-masked.el= に書き出し、初回の実行時に読み込みます。設定は機能ごとの =use-package= 宣言にまとめています。
 Emacs 30.2 と Emacs 31 の組み込み機能を中心に、補完・検索・テンプレート・
 編集履歴・Git 操作を外部パッケージで拡張しています。
 同じ設定を両環境で使い、バージョン差がある箇所は自動で切り替えます。
@@ -84,6 +85,31 @@ Emacs 30.2 では設定項目がないため、有効化をスキップします
 #+begin_src emacs-lisp
   (require 'use-package)
 
+  (defvar my-declared-packages nil)
+  (setq my-declared-packages nil)
+
+  (defun use-package-handler/:my-select-package (name _keyword packages rest state)
+    (append (mapcar (lambda (package)
+                      `(cl-pushnew ',package my-declared-packages))
+                    packages)
+            (use-package-process-keywords name rest state)))
+
+  (unless (memq :my-select-package use-package-keywords)
+    (setq use-package-keywords
+          (use-package-list-insert :my-select-package use-package-keywords :vc t)))
+  (add-to-list 'use-package-defaults
+               '(:my-select-package
+                 (lambda (name args)
+                   (if-let* ((vc (plist-get args :vc)))
+                       (list (car vc))
+                     (delq nil
+                           (mapcar (lambda (ensure)
+                                     (cond ((eq ensure t) name)
+                                           ((consp ensure) (car ensure))
+                                           (t ensure)))
+                                   (plist-get args :ensure)))))
+                 t))
+
   (use-package package
     :ensure nil
     :demand t
@@ -117,6 +143,869 @@ Emacs 30.2 では設定項目がないため、有効化をスキップします
 =save-interprogram-paste-before-kill= で、Emacs のコピーや切り取りによって
 上書きされる前のクリップボード内容をキルリングへ保存します。
 =kill-do-not-save-duplicates= で、同じ内容をキルリングへ重複して保存することを抑えます。
+
+** 個人情報を伏せてコピーする
+
+正規表現による置換には見落としがあります。外部に貼り付ける前に、作業用の
+バッファで結果を確認してください。通常のコピー操作には影響しません。
+
+記事やメールの下書き以外では、範囲を選択し、=M-x my-copy-masked= を実行します。
+一般的な ASCII のメールアドレスを =[EMAIL]= に、
+ハイフン区切りの国内電話番号を =[PHONE]= に置き換えます。
+郵便番号を =[POSTAL]= に、住所ラベルの値や独立した住所行の住所を =[ADDRESS]= に置き換えます。
+宛名行では、=様=、=部長=、=課長= が付いた日本語や英字の氏名を =[NAME]= に、
+株式会社の表記を含む会社名や、=XXX市=、=XXX市役所= などの自治体名を =[COMPANY]= に置き換えます。
+自治体名は、単独の宛名行や =御中= が付いた行、=自治体名の氏名です。= のような自己紹介行で伏せます。
+対象には、区役所、町役場、村役場、都道府県庁も含まれます。
+=XXX市役所市民税課の氏名です。= のように役所名と部署名が続く自己紹介行では、役所名を伏せて部署名を保持します。
+引用された宛名行では、行頭の引用記号と空白を保持します。
+Unicode の句読点や記号を 5 文字以上並べ、同じ並びを 2 回以上繰り返す行を区切り行として扱います。
+最後の繰り返しは途中で終わっても構いません。
+最短の繰り返し単位が同じ区切り行は対になります。
+=■□= と =□■= で =—= を 5 個以上囲んだ行同士も対になります。横線の長さは異なっていても構いません。
+区切り行の対の間にメールアドレス、電話番号、郵便番号、住所のいずれかがあると、
+署名全体を =[SIGNATURE]= に置き換えます。
+区切り行とその間の行は同じ引用の深さが必要ですが、引用記号のない空行は間にあっても構いません。
+開始行のインデントと引用記号を保持します。
+行全体が =所属の氏名です。= の形なら、確認できた会社名と氏名をそれぞれ伏せます。
+同じ行で =いつもお世話になっております。= に続く自己紹介も伏せ、挨拶と直後の空白を保持します。
+=お疲れ様です。氏名です。= の行では、宛名などから確認できた氏名を伏せます。
+区切りのない =所属氏名です。= では、会社名と氏名の両方が候補に一致した場合に伏せます。
+英数字の会社名と日本語の氏名が続く行では、文字種の境目で分けます。
+氏名が候補に一致すれば、その直前の英数字も会社名として伏せます。
+会社名だけが候補に一致した場合は、氏名が署名内の独立した行にもあれば両方を伏せます。
+両方が同じ署名内の独立した行にある場合も、両方を伏せます。
+署名にある株式会社表記付きの会社名と =会社名= 欄を使い、株式会社表記を省いた形にも一致させます。
+本文中の =株式会社XXX様= も伏せ、そこで得た社名や、宛名・署名などから得た氏名を =XXX様= の照合に使います。
+=《"氏名" <[EMAIL]>》：= のような引用元の行では、括弧や引用符を保持して表示名を伏せます。
+氏名には署名中の空白で区切られた二語の名前と =氏名= 欄を使い、氏名全体と空白で区切った各語を照合します。
+照合では英数字の全角と半角を同じ文字として扱います。
+=所属の氏名です。= で氏名が候補に一致する場合、所属が署名内の独立した行と一致すれば会社名も伏せます。
+氏名がすでに =[NAME]= の場合も、直前の会社名が候補や署名内の独立した行に一致すれば伏せます。
+行頭の空白や引用記号、=の= と =です。= は保持します。
+
+Gnus の記事バッファでは、=M-x my-copy-masked= で、範囲を選択していても
+表示中の記事全体を個人情報を伏せてコピーします。本文と署名に加え、送信者、件名、宛先、日付、添付ファイルの
+ヘッダー値と、日付を含む =On … wrote:= 形式の引用元を置き換えます。
+記事やメールの下書きでは、=From= ヘッダーと引用元の表示名も自己紹介行の照合に使います。
+本文の =-----Original Message-----= 直後に続く同じ引用の深さのヘッダーにも
+同じ置換を適用します。=Sent= は日付として扱います。
+区切り行がなくても、引用された =From= から始まり、同じ引用の深さで
+=Sent= または =Date=、=To=、=Subject= が続くヘッダーには同じ置換を適用します。
+記事内の HTTP・HTTPS の URL と、表示されている MIME ボタンのラベルも置き換えます。
+
+Gnus のメール作成中や開き直した下書きでは、範囲を選択していても下書き全体をコピーします。
+非表示のヘッダーを省き、Bcc と保存先のヘッダー値も置き換えます。
+添付ファイル、添付バッファ、本文に挿入した画像は =[ATTACHMENT]= に置き換えます。
+
+#+begin_src emacs-lisp
+  (autoload 'my-copy-masked (locate-user-emacs-file "lisp/my-copy-masked.el")
+    "Copy the region or Gnus message with personal details masked." t)
+#+end_src
+
+#+begin_src emacs-lisp :tangle lisp/my-copy-masked.el :mkdirp yes
+  ;;; my-copy-masked.el --- Mask personal details when copying -*- lexical-binding: t; -*-
+  ;; Generated from init.org.
+  (require 'seq)
+  (defvar message-hidden-headers)
+  (defvar mail-header-separator)
+  (declare-function message-hide-headers "message")
+
+  (defun my-mask-japanese-name-character-pattern ()
+    "Return the regexp for one Japanese character in a personal name."
+    (rx (any "ぁ-ゖァ-ヺー々〆〇\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002fa1f")))
+
+  (defun my-mask-name-character-pattern ()
+    "Return the regexp for one character in a personal name."
+    (rx (or (any "A-Za-zＡ-Ｚａ-ｚ") (regexp (my-mask-japanese-name-character-pattern)))))
+
+  (defun my-mask-municipal-organization-pattern (&optional office-only)
+    "Return the regexp for a named Japanese municipality or government office.
+  With OFFICE-ONLY, stop at the first office suffix and omit bare city names."
+    (let ((office-suffix (rx (or "市役所" "区役所" "町役場" "村役場" "都庁" "道庁" "府庁" "県庁"))))
+      (rx-let ((municipal-char (or (regexp (my-mask-name-character-pattern)) (any "0-9０-９・"))))
+        (if office-only
+            (rx (+? municipal-char) (regexp office-suffix))
+          (rx (+ municipal-char) (or (regexp office-suffix) "市"))))))
+
+  (defun my-mask-company-marker-pattern ()
+    "Return the regexp for Japanese stock company designators."
+    (rx (or "株式会社" "（株）" "(株)" "㈱")))
+
+  (defun my-mask-address-lines (text &optional collect)
+    "Return TEXT with company and personal names masked on address lines.
+  When COLLECT is supplied, pass it the personal name candidates."
+    (let ((address-pattern
+           (rx-let ((address-space (any " \t　"))
+                    (name-char (regexp (my-mask-name-character-pattern)))
+                    (company-name (+ (or name-char (any "0-9０-９・"))))
+                    (company-marker (regexp (my-mask-company-marker-pattern)))
+                    (company (or (seq company-marker (* address-space) company-name)
+                                 (seq company-name (* address-space) company-marker)
+                                 (regexp (my-mask-municipal-organization-pattern)))))
+             (rx string-start (* address-space) (* ">" (* address-space))
+                 (or (seq (group-n 4 company) (opt (* address-space) "御中"))
+                     (seq (opt (group-n 1 company) (+ address-space))
+                          (group-n 2 (+ name-char) (opt (+ address-space) (+ name-char)))
+                          (* address-space) (group-n 3 (or "様" "部長" "課長"))))
+                 (* address-space) (opt (any "、,，") (* address-space)) string-end))))
+      (replace-regexp-in-string
+       (rx (+ (not (any "\r\n"))))
+       (lambda (line)
+         (cond
+          ((not (string-match address-pattern line)) line)
+          ((and (equal (match-string 3 line) "様")
+                (member (match-string 2 line) '("お客" "皆" "みな" "お疲れ" "ご苦労")))
+           line)
+          ((match-beginning 4) (replace-match "[COMPANY]" t t line 4))
+          (t
+           (when collect
+             (save-match-data
+               (funcall collect 'name (my-mask-name-candidates (match-string 2 line)))))
+           (let ((masked (replace-match "[NAME]" t t line 2)))
+             (if (match-beginning 1)
+                 (replace-match "[COMPANY]" t t masked 1)
+               masked)))))
+       text t t)))
+
+  (defun my-mask-postal-addresses (text &optional ignore-placeholder-values)
+    "Return TEXT with Japanese postal codes and street addresses masked.
+  When IGNORE-PLACEHOLDER-VALUES is non-nil, skip address fields containing
+  only masking placeholders."
+    (rx-let ((address-space (any " \t　"))
+             (line-prefix (seq (* address-space) (* ">" (* address-space))))
+             (address-digit (any "0-9０-９"))
+             (hyphen (any "-－"))
+             (postal-code (seq (= 3 address-digit) hyphen (= 4 address-digit)))
+             (postal-mark (or "〒" (seq "郵便番号" (* address-space) (any ":："))))
+             (postal-number (or postal-code "[POSTAL]"))
+             (postal-field (or postal-number
+                               (seq postal-mark (* address-space)
+                                    (or postal-number (= 7 address-digit)))))
+             (prefecture
+              (or "北海道" "東京都" "京都府" "大阪府"
+                  (seq (or "青森" "岩手" "宮城" "秋田" "山形" "福島"
+                           "茨城" "栃木" "群馬" "埼玉" "千葉" "神奈川"
+                           "新潟" "富山" "石川" "福井" "山梨" "長野"
+                           "岐阜" "静岡" "愛知" "三重" "滋賀" "兵庫"
+                           "奈良" "和歌山" "鳥取" "島根" "岡山" "広島"
+                           "山口" "徳島" "香川" "愛媛" "高知" "福岡"
+                           "佐賀" "長崎" "熊本" "大分" "宮崎" "鹿児島" "沖縄")
+                       "県")))
+             (locality-char (any "0-9０-９ぁ-ゖァ-ヺー々〆〇・一-龯"))
+             (address-numeral (or address-digit (any "一二三四五六七八九〇十百")))
+             (hyphen-number (seq (+ address-digit) (+ hyphen (+ address-digit))))
+             (street-number
+              (or hyphen-number
+                  (seq (+ address-numeral) (or "丁目" "番地")
+                       (* (* address-space) (+ address-numeral) (or "番地" "番" "号"))
+                       (opt (* address-space) hyphen-number))))
+             (building
+              (seq (* address-space) (* (or locality-char (any "A-Za-zＡ-Ｚａ-ｚ")))
+                   (or "ビル" "マンション" "ハイツ" "アパート" "タワー" "棟")
+                   (opt (* address-space) (+ address-digit) (opt (or "階" "号室"))))))
+      (let* ((postal-pattern (rx string-start postal-code string-end))
+             (marked-number-pattern (rx string-start (= 7 address-digit) string-end))
+             (postal-only-pattern (rx string-start postal-field string-end))
+             (placeholder-only-pattern
+              (rx string-start
+                  (+ "[" (or "EMAIL" "PHONE" "POSTAL" "ADDRESS" "COMPANY" "NAME" "SIGNATURE")
+                     "]" (* address-space))
+                  string-end))
+             (labeled-address-pattern
+              (rx string-start line-prefix (or "住所" "所在地") (* address-space)
+                  (any ":：") (* address-space) (opt postal-field (+ address-space))
+                  (group (not (any " \t　\r\n"))
+                         (opt (* (not (any "\r\n"))) (not (any " \t　\r\n"))))
+                  (* address-space) string-end))
+             (standalone-address-pattern
+              (rx string-start line-prefix (opt postal-field (* address-space))
+                  (group prefecture (+ locality-char) (any "市区郡町村")
+                         (* locality-char) (* address-space) street-number (opt building))
+                  (* address-space) string-end))
+             (masked-addresses
+              (replace-regexp-in-string
+               (rx (+ (not (any "\r\n"))))
+               (lambda (line)
+                 (if (or (and (string-match labeled-address-pattern line)
+                              (let ((value (match-string 1 line)))
+                                (and (not (string-match-p postal-only-pattern value))
+                                     (not (and ignore-placeholder-values
+                                               (string-match-p placeholder-only-pattern value))))))
+                         (string-match standalone-address-pattern line))
+                     (replace-match "[ADDRESS]" t t line 1)
+                   line))
+               text t t)))
+        ;; Take a whole token so a longer identifier or number stays intact.
+        (replace-regexp-in-string
+         (rx (opt (group postal-mark (* address-space)))
+             (group (+ (any "A-Za-z0-9Ａ-Ｚａ-ｚ０-９_＿－-"))))
+         (lambda (token)
+           (let ((marker (match-string 1 token))
+                 (number (match-string 2 token)))
+             (if (or (string-match-p postal-pattern number)
+                     (and marker (string-match-p marked-number-pattern number)))
+                 (concat marker "[POSTAL]")
+               token)))
+         masked-addresses t t))))
+
+  (defun my-mask-contact-details (text &optional ignore-placeholder-values)
+    "Return TEXT with email, phone, and Japanese postal details masked.
+  When IGNORE-PLACEHOLDER-VALUES is non-nil, skip address fields containing
+  only masking placeholders."
+    (let ((case-fold-search nil)
+          (email-pattern
+           (rx (+ (any "A-Za-z0-9_%+-"))
+               (* "." (+ (any "A-Za-z0-9_%+-")))
+               "@"
+               (+ (any "A-Za-z0-9") (* (any "A-Za-z0-9-")) ".")
+               (>= 2 (any "A-Za-z"))))
+          (phone-pattern
+           (rx-let ((ascii-digit (any "0-9")))
+             (rx string-start "0"
+                 (or (seq ascii-digit "-" (= 4 ascii-digit) "-" (= 4 ascii-digit))
+                     (seq (= 2 ascii-digit) "-" (** 3 4 ascii-digit) "-" (= 4 ascii-digit))
+                     (seq (= 3 ascii-digit) "-" (= 2 ascii-digit) "-" (= 4 ascii-digit))
+                     (seq (= 3 ascii-digit) "-" (= 3 ascii-digit) "-" (** 3 4 ascii-digit))
+                     (seq (= 4 ascii-digit) "-" ascii-digit "-" (= 4 ascii-digit)))
+                 string-end))))
+      (replace-regexp-in-string
+       ;; Match each complete run so a longer number is never masked in part.
+       "[0-9-]+"
+       (lambda (run)
+         (if (string-match-p phone-pattern run) "[PHONE]" run))
+       (my-mask-postal-addresses
+        (replace-regexp-in-string email-pattern "[EMAIL]" text t t)
+        ignore-placeholder-values)
+       t t)))
+
+  (defun my-mask-signature-divider (text start end)
+    "Return the divider identifier in TEXT between START and END, or nil.
+  The identifier is the shortest repeating unit or `square-framed-em-dashes'."
+    (while (and (< start end) (memq (aref text (1- end)) '(?\s ?\t ?　)))
+      (setq end (1- end)))
+    (or (when (and (< start end)
+                   (= (aref text start) ?■)
+                   (string-match-p (rx string-start "■□" (>= 5 "—") "□■" string-end)
+                                   (substring text start end)))
+          'square-framed-em-dashes)
+        (let ((size (- end start))
+              (position start))
+          (when (>= size 5)
+            (while (and (< position end)
+                        (memq (get-char-code-property (aref text position) 'general-category)
+                              '(Pc Pd Pe Pf Pi Po Ps Sc Sk Sm So)))
+              (setq position (1+ position)))
+            (when (= position end)
+              ;; Each entry records the longest proper prefix that is also a suffix.
+              (let ((prefix-lengths (make-vector size 0))
+                    (matched 0))
+                (dotimes (offset (1- size))
+                  (let* ((index (1+ offset))
+                         (symbol (aref text (+ start index))))
+                    (while (and (> matched 0) (/= symbol (aref text (+ start matched))))
+                      (setq matched (aref prefix-lengths (1- matched))))
+                    (when (= symbol (aref text (+ start matched)))
+                      (setq matched (1+ matched)))
+                    (aset prefix-lengths index matched)))
+                (let ((unit-length (- size matched)))
+                  (when (>= size (* 2 unit-length))
+                    (substring text start (+ start unit-length))))))))))
+
+  (defun my-mask-name-candidates (name &optional require-two-tokens)
+    "Return the full NAME and its individual tokens for exact matching.
+  With REQUIRE-TWO-TOKENS, require a two-token standalone signature name."
+    (let ((tokens (split-string name "[ \t　]+" t))
+          (token-pattern (rx string-start (+ (regexp (my-mask-name-character-pattern)))
+                             string-end)))
+      (when (and tokens
+                 (or (not require-two-tokens) (= (length tokens) 2))
+                 (seq-every-p (lambda (token) (string-match-p token-pattern token)) tokens))
+        (cons (mapconcat #'identity tokens " ") tokens))))
+
+  (defun my-mask-display-name-candidates (address)
+    "Return the name candidates from the display name in ADDRESS."
+    (let ((mailbox (rx string-start (group (+ (not (any "<>"))))
+                       "<" (+ (not (any "<>"))) ">" (* (any " \t　")) string-end))
+          (quoted-name (rx string-start (* (any " \t　")) "\"" (group (* (not (any "\""))))
+                           "\"" (* (any " \t　")) string-end)))
+      (when (string-match mailbox address)
+        (setq address (match-string 1 address)))
+      (when (string-match quoted-name address)
+        (setq address (match-string 1 address)))
+      (my-mask-name-candidates address)))
+
+  (defun my-mask-bracketed-attributions (text collect)
+    "Mask display names in bracketed attribution lines after email masking."
+    (rx-let ((indent (any " \t　"))
+             (display-name (+? (not (any "\"<>《》\r\n")))))
+      (let ((pattern (rx string-start (* indent) (* ">" (* indent)) "《" (* indent)
+                         (or (seq "\"" (group-n 1 display-name) "\"")
+                             (group-n 2 display-name))
+                         (* indent) "<[EMAIL]>" (* indent) "》" (* indent)
+                         (any ":：") (* indent) string-end)))
+        (replace-regexp-in-string
+         (rx (+ (not (any "\r\n"))))
+         (lambda (line)
+           (save-match-data
+             (if (not (string-match pattern line))
+                 line
+               (let* ((group (if (match-beginning 1) 1 2))
+                      (names (save-match-data (my-mask-name-candidates (match-string group line)))))
+                 (if names
+                     (progn
+                       (funcall collect 'name names)
+                       (replace-match "[NAME]" t t line group))
+                   line)))))
+         text t t))))
+
+  (defun my-mask-signature-candidates (text collect)
+    "Call COLLECT with companies, names and bare words in signature TEXT."
+    (rx-let ((signature-space (any " \t　"))
+             (company-token (+ (or (regexp (my-mask-name-character-pattern)) (any "0-9０-９・"))))
+             (company-name (seq company-token (* (+ signature-space) company-token)))
+             (marker (regexp (my-mask-company-marker-pattern))))
+      (let ((line-pattern (rx string-start (* signature-space) (* ">" (* signature-space))
+                             (opt (group (or "会社名" "氏名")) (* signature-space)
+                                  (any ":：") (* signature-space))
+                             (group (*? anything)) (* signature-space) string-end))
+            (marked-company (rx string-start (or (seq marker (* signature-space) (group company-name))
+                                                (seq (group company-name) (* signature-space) marker))
+                                string-end))
+            (plain-company (rx string-start company-name string-end))
+            (bare-word (rx string-start company-token string-end))
+            words)
+        (dolist (line (split-string text "[\r\n]+" t))
+          (when (string-match line-pattern line)
+            (let ((label (match-string 1 line))
+                  (value (match-string 2 line)))
+              (cond
+               ((and (not (equal label "氏名")) (string-match marked-company value))
+                (funcall collect 'company (list value (or (match-string 1 value) (match-string 2 value)))))
+               ((equal label "会社名")
+                (when (string-match-p plain-company value)
+                  (funcall collect 'company (list value))))
+               ((and (not label) (string-match-p bare-word value))
+                (push value words))
+               (t
+                (let ((names (my-mask-name-candidates value (not label))))
+                  (when names
+                    (funcall collect 'name names))))))))
+        (when words
+          (funcall collect 'signature-words words)))))
+
+  (defun my-mask-signatures (text &optional collect)
+    "Return TEXT with contact-bearing signature blocks collapsed.
+  When COLLECT is supplied, call it with the candidates from each collapsed block."
+    (let ((line-pattern
+           (rx (* (any " \t　")) (* ">" (* (any " \t　")))
+               (group (* (not (any "\r\n"))))
+               (or "\r\n" (any "\r\n") string-end)))
+          (line-start 0)
+          (unchanged-start 0)
+          opening-divider opening-depth opening-prefix-end opening-next-line
+          pieces)
+      (while (< line-start (length text))
+        (string-match line-pattern text line-start)
+        (let* ((prefix-end (match-beginning 1))
+               (line-end (match-end 1))
+               (next-line (match-end 0))
+               (divider (my-mask-signature-divider text prefix-end line-end))
+               (quote-depth 0)
+               (position line-start))
+          (while (< position prefix-end)
+            (when (= (aref text position) ?>)
+              (setq quote-depth (1+ quote-depth)))
+            (setq position (1+ position)))
+          (unless (or (equal opening-depth quote-depth)
+                      (and (zerop quote-depth) (= prefix-end line-end)))
+            (setq opening-divider nil))
+          (when divider
+            (let ((interior (when (equal divider opening-divider)
+                              (substring text opening-next-line line-start))))
+              (if (and interior (not (equal interior (my-mask-contact-details interior t))))
+                  (progn
+                    (when collect
+                      (my-mask-signature-candidates interior collect))
+                    (push (substring text unchanged-start opening-prefix-end) pieces)
+                    (push "[SIGNATURE]" pieces)
+                    (setq unchanged-start line-end
+                          opening-divider nil))
+                (setq opening-divider divider
+                      opening-depth quote-depth
+                      opening-prefix-end prefix-end
+                      opening-next-line next-line))))
+          (setq line-start next-line)))
+      (if pieces
+          (progn
+            (push (substring text unchanged-start) pieces)
+            (apply #'concat (nreverse pieces)))
+        text)))
+
+  (defun my-mask-fold-latin-width (text)
+    "Convert fullwidth letters and digits to ASCII, preserving offsets."
+    (replace-regexp-in-string
+     "[Ａ-Ｚａ-ｚ０-９]"
+     (lambda (character) (char-to-string (- (aref character 0) #xfee0)))
+     text t t))
+
+  (defun my-mask-candidate-name-pattern (names)
+    "Return a regexp matching NAMES with flexible horizontal whitespace."
+    (when names
+      (concat "\\(?:"
+              (mapconcat (lambda (name)
+                           (mapconcat #'regexp-quote (split-string name " " t) "[ \t　]+"))
+                         names "\\|")
+              "\\)")))
+
+  (defun my-mask-inline-honorifics (text companies names)
+    "Mask explicit companies and known COMPANIES and NAMES followed by 様 in TEXT."
+    (let* ((space "[ \t　]+")
+           (company-form (rx (regexp (my-mask-company-marker-pattern)) (* (any " \t　"))
+                             (group (+? (or (regexp (my-mask-name-character-pattern))
+                                            (any "0-9０-９・"))))
+                             (group (* (any " \t　")) "様")))
+           (text (replace-regexp-in-string
+                  company-form
+                  (lambda (mention)
+                    (save-match-data
+                      (string-match company-form mention)
+                      (push (match-string 1 mention) companies)
+                      (concat "[COMPANY]" (match-string 2 mention))))
+                  text t t))
+           (companies (mapcar (lambda (name)
+                                (replace-regexp-in-string space " " (my-mask-fold-latin-width name) t t))
+                              companies))
+           (candidate (my-mask-candidate-name-pattern
+                       (delete-dups (append companies (mapcar #'my-mask-fold-latin-width names)))))
+           (name-char (rx (or (regexp (my-mask-name-character-pattern)) (any "0-9")))))
+      (if (not candidate)
+          text
+        (let ((pattern (rx (group (regexp candidate)) (* (any " \t　")) "様"))
+              (folded (my-mask-fold-latin-width text))
+              (position 0) (copied 0) pieces)
+          (while (string-match pattern folded position)
+            (let ((start (match-beginning 1))
+                  (end (match-end 1))
+                  (name (match-string 1 folded)))
+              (setq position (match-end 0))
+              (when (or (zerop start)
+                        (let ((previous (aref folded (1- start))))
+                          (or (memq previous '(?に ?へ ?と ?を ?の ?で ?は ?が ?も))
+                              (not (string-match-p name-char (char-to-string previous))))))
+                (push (substring text copied start) pieces)
+                (push (if (member (replace-regexp-in-string space " " name t t) companies)
+                          "[COMPANY]" "[NAME]")
+                      pieces)
+                (setq copied end))))
+          (push (substring text copied) pieces)
+          (apply #'concat (nreverse pieces))))))
+
+  (defun my-mask-self-introductions (text companies names signature-words)
+    "Mask known COMPANIES and NAMES in complete self-introduction lines in TEXT.
+  SIGNATURE-WORDS holds a list of bare words for each verified signature."
+    (rx-let ((introduction-space (any " \t　"))
+             (introduction-prefix (seq string-start (* introduction-space) (* ">" (* introduction-space))))
+             (introduction-ending (seq (* introduction-space) "です。" (* introduction-space) string-end))
+             (name-char (regexp (my-mask-name-character-pattern)))
+             (company-char (or name-char (any "0-9０-９・（）()㈱"))))
+      (let* ((companies (delete-dups (mapcar #'my-mask-fold-latin-width companies)))
+             (names (delete-dups (mapcar #'my-mask-fold-latin-width names)))
+             (signature-words (mapcar (lambda (words) (mapcar #'my-mask-fold-latin-width words))
+                                      signature-words))
+             (bare-words (apply #'append signature-words))
+             (line-pattern (lambda (company separator name)
+                             (rx introduction-prefix
+                                 (opt "いつもお世話になっております。" (* introduction-space))
+                                 (group (regexp company)) (regexp separator)
+                                 (group (regexp name)) introduction-ending)))
+             (particle (rx (* introduction-space) "の" (* introduction-space)))
+             (municipal-pattern (my-mask-municipal-organization-pattern))
+             (company-pattern (if companies
+                                  (rx (or (regexp (regexp-opt companies)) (regexp municipal-pattern)))
+                                municipal-pattern))
+             (company-or-bare-word (if bare-words
+                                       (rx (or (regexp company-pattern) (regexp (regexp-opt bare-words))))
+                                     company-pattern))
+             (name-pattern (my-mask-candidate-name-pattern names))
+             (greeting (when name-pattern
+                         (rx introduction-prefix "お疲れ様です。" (* introduction-space)
+                             (group (regexp name-pattern)) introduction-ending)))
+             (exact-name (when name-pattern (rx string-start (regexp name-pattern) string-end)))
+             (person-pattern (rx (+ name-char) (opt (+ introduction-space) (+ name-char))))
+             (municipal-department
+              (funcall line-pattern (my-mask-municipal-organization-pattern t)
+                       (rx (* introduction-space) (+ company-char)
+                           (* (+ introduction-space) (+ company-char))
+                           (or "課" "部" "局" "室" "係") (regexp particle))
+                       (rx (or "[NAME]" (regexp person-pattern)))))
+             (both (when name-pattern
+                     (funcall line-pattern company-or-bare-word particle name-pattern)))
+             (adjacent (when both (funcall line-pattern company-pattern "" name-pattern)))
+             (masked-name (funcall line-pattern company-or-bare-word
+                                   (rx (opt (regexp particle))) (rx "[NAME]")))
+             (company-only (funcall line-pattern company-pattern particle person-pattern))
+             (name-only (when name-pattern
+                          (funcall line-pattern
+                                   (rx (+ company-char) (* (+ introduction-space) (+ company-char)))
+                                   particle name-pattern)))
+             (mixed (funcall line-pattern
+                             (rx (* (any "0-9")) (any "A-Za-z") (* (any "A-Za-z0-9"))) ""
+                             (rx (+ (regexp (my-mask-japanese-name-character-pattern)))))))
+        (replace-regexp-in-string
+         (rx (+ (not (any "\r\n"))))
+         (lambda (line)
+           (save-match-data
+             (let ((folded (my-mask-fold-latin-width line)))
+               (cond
+                ((and greeting (string-match greeting folded))
+                 (replace-match "[NAME]" t t line 1))
+                ((string-match municipal-department folded)
+                 (when (and exact-name (string-match-p exact-name (match-string 2 folded)))
+                   (setq line (replace-match "[NAME]" t t line 2)))
+                 (replace-match "[COMPANY]" t t line 1))
+                ((and both (or (string-match both folded) (string-match adjacent folded)))
+                 (replace-match "[COMPANY]" t t (replace-match "[NAME]" t t line 2) 1))
+                ((string-match masked-name folded)
+                 (replace-match "[COMPANY]" t t line 1))
+                ((string-match company-only folded)
+                 (replace-match "[COMPANY]" t t line 1))
+                ((and name-only (string-match name-only folded))
+                 (replace-match "[NAME]" t t line 2))
+                ((string-match mixed folded)
+                 (let* ((company (match-string 1 folded))
+                        (name (match-string 2 folded))
+                        (known-company (member company companies))
+                        (known-name (member name names))
+                        (same-signature (seq-some (lambda (words)
+                                                    (and (member company words) (member name words)))
+                                                  signature-words)))
+                   (cond
+                    ((or known-name same-signature (and known-company (member name bare-words)))
+                     (replace-match "[COMPANY]" t t (replace-match "[NAME]" t t line 2) 1))
+                    (known-company (replace-match "[COMPANY]" t t line 1))
+                    (t line))))
+                (t line)))))
+         text t t))))
+
+  (defun my-mask-personal-information (text &optional mask-citations names)
+    "Mask signatures, contact details, address lines, and self-introductions in TEXT.
+  If supplied, MASK-CITATIONS receives the text and a candidate collector.
+  NAMES supplies additional candidates from mail headers."
+    (let* ((case-fold-search nil)
+           companies signature-words
+           (collect (lambda (kind candidates)
+                      (pcase kind
+                        ('company (setq companies (append candidates companies)))
+                        ('name (setq names (append candidates names)))
+                        ('signature-words (push candidates signature-words))))))
+      (setq text (my-mask-contact-details (my-mask-address-lines (my-mask-signatures text collect) collect)))
+      (setq text (my-mask-bracketed-attributions text collect))
+      (when mask-citations
+        (setq text (funcall mask-citations text collect)))
+      (my-mask-inline-honorifics (my-mask-self-introductions text companies names signature-words)
+                                 companies names)))
+
+  (defun my-mask-gnus-citations (text &optional collect)
+    "Return TEXT with dated reply attribution lines masked.
+  When COLLECT is supplied, call it with candidates from the display name."
+    (let ((case-fold-search t)
+          (citation-pattern
+           (rx-let ((indent (any " \t　"))
+                    (ascii-digit (any "0-9"))
+                    (separator (+ (any " \t")))
+                    (month (or "Jan" "Feb" "Mar" "Apr" "May" "Jun"
+                               "Jul" "Aug" "Sep" "Oct" "Nov" "Dec"))
+                    (weekday (or "Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun")))
+             (rx string-start (group-n 1 (* indent) (* ">" (* indent)))
+                 "On" separator
+                 (or (seq (= 4 ascii-digit) (group-n 2 (any "/.-")) (** 1 2 ascii-digit)
+                          (backref 2) (** 1 2 ascii-digit))
+                     (seq (opt weekday "," separator)
+                          (or (seq (** 1 2 ascii-digit) separator month separator (= 4 ascii-digit))
+                              (seq month separator (** 1 2 ascii-digit) "," separator (= 4 ascii-digit)))))
+                 separator (opt "at" separator) (** 1 2 ascii-digit) ":" (= 2 ascii-digit)
+                 (opt ":" (= 2 ascii-digit)) (opt separator (or "AM" "PM"))
+                 (opt separator (or (seq (any "+-") (= 4 ascii-digit))
+                                    (group-n 4 (= 3 (any "A-Z")))))
+                 (or (seq "," separator) separator)
+                 (group-n 3 (not (any " \t\r\n")) (* (not (any "\r\n"))))
+                 separator "wrote:" (* indent) string-end))))
+      (replace-regexp-in-string
+       (rx (+ (not (any "\r\n"))))
+       (lambda (line)
+         (save-match-data
+           (if (not (string-match citation-pattern line))
+               line
+             (let ((prefix (match-string 1 line)))
+               (when collect
+                 (let* ((zone (match-string 4 line))
+                        (author (match-string 3 line))
+                        ;; The case-insensitive attribution pattern may take Bob for a zone.
+                        (display (if (and zone (not (equal zone (upcase zone))))
+                                     (concat zone " " author)
+                                   author))
+                        (names (my-mask-display-name-candidates display)))
+                   (when names
+                     (funcall collect 'name names))))
+               (concat prefix "[CITATION]")))))
+       text t t)))
+
+  (defun my-mask-gnus-quote-prefix (line)
+    "Return the quote depth and content offset of quoted LINE as a cons."
+    (when (string-match (rx string-start (+ (* (any " \t　")) ">") (opt " "))
+                        line)
+      (let ((end (match-end 0))
+            (depth 0))
+        (dotimes (position end)
+          (when (= (aref line position) ?>)
+            (setq depth (1+ depth))))
+        (cons depth end))))
+
+  (defun my-mask-gnus-header-block (text start &optional quote-depth draft collect-sender require-reply-fields)
+    "Return the masked header block from START in TEXT and its end offset.
+  When QUOTE-DEPTH is supplied, require that depth and keep reply header spacing.
+  When DRAFT is non-nil, also mask draft-specific recipients and archive targets.
+  When COLLECT-SENDER is supplied, pass it the name candidates from From.
+  With REQUIRE-REPLY-FIELDS, require From, Sent or Date, To, and Subject."
+    (let ((headers '(("from" . "[SENDER]") ("subject" . "[SUBJECT]")
+                     ("to" . "[RECIPIENTS]") ("cc" . "[RECIPIENTS]")
+                     ("date" . "[DATE]") ("sent" . "[DATE]")
+                     ("attachment" . "[ATTACHMENT]") ("attachments" . "[ATTACHMENT]")))
+          (name-pattern (rx string-start (group (* (any " \t　")))
+                            (group (+ (any "!-9;-~"))) ":" (* (any " \t　"))))
+          (line-pattern (rx (group (* (not (any "\r\n"))))
+                            (group (or "\r\n" (any "\r\n") string-end))))
+          (fold-pattern (rx string-start (group (+ (any " \t　")))
+                            (not (any " \t　"))))
+          line line-end ending prefix content pieces keys sender-candidates)
+      (when draft
+        (setq headers (append '(("bcc" . "[RECIPIENTS]")
+                                ("gcc" . "[ARCHIVE]") ("fcc" . "[ARCHIVE]")
+                                ("x-draft-from" . "[SENDER]"))
+                              headers)))
+      (while (and (< start (length text))
+                  (string-match line-pattern text start)
+                  (setq line-end (match-end 0)
+                        ending (match-string 2 text)
+                        line (match-string 1 text))
+                  (if quote-depth
+                      (progn
+                        (setq prefix (my-mask-gnus-quote-prefix line)
+                              content (substring line (or (cdr prefix) 0)))
+                        (= quote-depth (or (car prefix) 0)))
+                    (setq content line))
+                  (string-match name-pattern content)
+                  (or quote-depth (zerop (length (match-string 1 content)))))
+        (let* ((indent (length (match-string 1 content)))
+               (name (match-string 2 content))
+               (key (downcase name))
+               (marker (cdr (assoc key headers)))
+               (sender-parts (when (and collect-sender (equal key "from"))
+                               (list (substring content (match-end 0)))))
+               (header (if quote-depth
+                           (substring line 0 (+ (or (cdr prefix) 0) (match-end 0)))
+                         (concat name ": "))))
+          (while (and (< line-end (length text))
+                      (if quote-depth
+                          (save-match-data
+                            (string-match line-pattern text line-end)
+                            (let* ((folded-line (match-string 1 text))
+                                   (folded-prefix (my-mask-gnus-quote-prefix folded-line))
+                                   (folded-content (substring folded-line
+                                                              (or (cdr folded-prefix) 0))))
+                              (and (= quote-depth (or (car folded-prefix) 0))
+                                   (string-match fold-pattern folded-content)
+                                   (> (length (match-string 1 folded-content)) indent))))
+                        (memq (aref text line-end) '(?\s ?\t))))
+            (string-match line-pattern text line-end)
+            (let ((folded-line (match-string 1 text)))
+              (setq line-end (match-end 0)
+                    ending (match-string 2 text))
+              (when sender-parts
+                (push (if quote-depth
+                          (substring folded-line (or (cdr (my-mask-gnus-quote-prefix folded-line)) 0))
+                        folded-line)
+                      sender-parts))))
+          (when sender-parts
+            (setq sender-candidates
+                  (append (my-mask-display-name-candidates (mapconcat #'identity (nreverse sender-parts) " "))
+                          sender-candidates)))
+          (when require-reply-fields
+            (push key keys))
+          (push (if marker
+                    (concat header marker ending)
+                  (substring text start line-end))
+                pieces)
+          (setq start line-end)))
+      (when (or (not require-reply-fields)
+                (and (member "from" keys) (or (member "sent" keys) (member "date" keys))
+                     (member "to" keys) (member "subject" keys)))
+        (when sender-candidates
+          (funcall collect-sender sender-candidates))
+        (cons (apply #'concat (nreverse pieces)) start))))
+
+  (defun my-mask-gnus-reply-headers (text &optional collect-sender)
+    "Mask quoted reply headers and headers after Outlook delimiters.
+  Pass sender candidates to COLLECT-SENDER when supplied."
+    (let ((case-fold-search t)
+          (delimiter (rx string-start (* (any " \t　"))
+                         (>= 5 "-") (* (any " \t　")) "Original Message"
+                         (* (any " \t　")) (>= 5 "-") (* (any " \t　")) string-end))
+          (from-header (rx string-start (* (any " \t　")) "From:"))
+          (line-pattern (rx (group (* (not (any "\r\n"))))
+                            (or "\r\n" (any "\r\n") string-end)))
+          (position 0)
+          pieces)
+      (while (< position (length text))
+        (string-match line-pattern text position)
+        (let* ((line (match-string 1 text))
+               (next (match-end 0))
+               (prefix (my-mask-gnus-quote-prefix line))
+               (content (substring line (or (cdr prefix) 0)))
+               (delimited (string-match-p delimiter content))
+               (block (cond
+                       (delimited
+                        (my-mask-gnus-header-block text next (or (car prefix) 0) nil collect-sender))
+                       ((and prefix (string-match-p from-header content))
+                        (my-mask-gnus-header-block text position (car prefix) nil collect-sender t)))))
+          (when (or delimited (not block))
+            (push (substring text position next) pieces))
+          (if block
+              (progn
+                (push (car block) pieces)
+                (setq position (cdr block)))
+            (setq position next))))
+      (apply #'concat (nreverse pieces))))
+
+  (defun my-mask-gnus-urls (text)
+    "Mask HTTP and HTTPS URLs in TEXT."
+    (let ((case-fold-search t)
+          (url-pattern (rx "http" (opt "s") "://"
+                           (+ (not (any " \t\r\n　<>\"「」『』（）［］【】〈〉《》、。"))))))
+      (replace-regexp-in-string url-pattern "[URL]" text t t)))
+
+  (defun my-mask-gnus-article (text &optional draft)
+    "Return TEXT with selected mail headers and body details masked.
+  When DRAFT is non-nil, also mask draft-specific headers."
+    (save-match-data
+      (let* (names
+             (collect-sender (lambda (candidates) (setq names (append candidates names))))
+             (text (my-mask-gnus-urls text))
+             (headers (my-mask-gnus-header-block text 0 nil draft collect-sender))
+             (body (my-mask-gnus-reply-headers (substring text (cdr headers)) collect-sender)))
+        (concat (car headers)
+                (my-mask-personal-information body #'my-mask-gnus-citations names)))))
+
+  (defun my-mask-message-attachments (text)
+    "Mask MML attachments in TEXT without reading their contents."
+    (with-temp-buffer
+      (insert text)
+      (goto-char (point-min))
+      (let ((case-fold-search nil)
+            (attribute
+             (rx-let ((attribute-space (any " \t\r\n")))
+               (rx (+ attribute-space) (group (+ (any "A-Za-z0-9_-")))
+                   (* attribute-space) "=" (* attribute-space)
+                   (group (or (seq "\"" (* (or (not (any "\"\\")) (seq "\\" anything))) "\"")
+                              (+ (not (any " \t\r\n\"<>")))))))))
+        (while (re-search-forward (rx "<#" (group (or "part" "external")) (any " \t\r\n>")) nil t)
+          (let ((start (match-beginning 0))
+                (name (match-string 1))
+                attributes)
+            (goto-char (match-end 1))
+            (while (looking-at attribute)
+              (push (cons (match-string 1) (match-string 2)) attributes)
+              (goto-char (match-end 0)))
+            (unless (looking-at (rx (* (any " \t\r\n")) ">"))
+              (user-error "Complete the MML tag before copying"))
+            (goto-char (match-end 0))
+            (let* ((closing (concat "<#/" name ">"))
+                   (reference (or (equal name "external")
+                                  (assoc "filename" attributes) (assoc "buffer" attributes)))
+                   (payload (or (and (assoc "raw" attributes) (assoc "data-encoding" attributes))
+                                (and (not reference)
+                                     (member (cdr (assoc "disposition" attributes))
+                                             '("attachment" "\"attachment\""))))))
+              (when (or reference payload)
+                (cond
+                 (payload
+                  (unless (search-forward closing nil t)
+                    (user-error "Close the MML attachment before copying")))
+                 ((looking-at (concat "[ \t]*\\(?:\r?\n\\)?" (regexp-quote closing)))
+                  (goto-char (match-end 0))))
+                (delete-region start (point))
+                (insert "[ATTACHMENT]"))))))
+      (buffer-string)))
+
+  (defun my-mask-message-draft (text separator hidden-headers)
+    "Mask draft TEXT with the given Message SEPARATOR and HIDDEN-HEADERS."
+    (save-match-data
+      (let* ((case-fold-search nil)
+             (boundary (concat "^\\(?:" (regexp-quote separator) "\\)?\\(\r?\n\\)"))
+             (found (string-match boundary text))
+             (header (if found (substring text 0 (match-beginning 0)) text))
+             (gap (if found (match-string 1 text) ""))
+             (body (if found (substring text (match-end 0)) "")))
+        (my-mask-gnus-article
+         (concat (with-temp-buffer
+                   (insert header)
+                   (setq-local message-hidden-headers hidden-headers)
+                   (let ((case-fold-search t)) (message-hide-headers))
+                   (buffer-string))
+                 gap (my-mask-message-attachments body))
+         t))))
+
+  (defun my-mask-gnus-visible-text ()
+    "Collect the visible text of the current article, masking MIME labels."
+    (let ((position (point-min))
+          (end (point-max))
+          pieces)
+      (while (< position end)
+        (let ((next (min (next-single-char-property-change position 'invisible nil end)
+                         (next-single-char-property-change position 'gnus-callback nil end)
+                         (next-single-char-property-change position 'gnus-part nil end))))
+          (unless (invisible-p position)
+            (push (if (eq (get-char-property position 'gnus-callback)
+                          'gnus-mm-display-part)
+                      (let ((label (buffer-substring-no-properties position next)))
+                        ;; The callback property can include the button's newline.
+                        (concat "[ATTACHMENT]"
+                                (when (string-match (rx (or "\r\n" (any "\r\n")) string-end)
+                                                    label)
+                                  (match-string 0 label))))
+                    (buffer-substring-no-properties position next))
+                  pieces))
+          (setq position next)))
+      (apply #'concat (nreverse pieces))))
+
+  (defun my-copy-masked ()
+    "Copy text with personal details masked.
+  Copy the whole visible Gnus article, the whole mail draft, or the active region
+  in other buffers."
+    (interactive)
+    (kill-new
+     (cond
+      ((derived-mode-p 'gnus-article-mode)
+       (save-match-data
+         (save-restriction
+           (widen)
+           (my-mask-gnus-article (my-mask-gnus-visible-text)))))
+      ((derived-mode-p 'message-mode)
+       (my-mask-message-draft
+        (save-restriction
+          (widen)
+          (buffer-substring-no-properties (point-min) (point-max)))
+        mail-header-separator message-hidden-headers))
+      (t
+       (unless (and (use-region-p) (< (region-beginning) (region-end)))
+         (user-error "Select a nonempty region"))
+       (my-mask-personal-information
+        (buffer-substring-no-properties (region-beginning) (region-end)))))))
+
+  (provide 'my-copy-masked)
+  ;;; my-copy-masked.el ends here
+#+end_src
 
 ** 補完候補の詳細と診断の強調
 
@@ -390,11 +1279,13 @@ Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[
 コマンド終了後は元の状態に戻し、コマンドがミニバッファを開く場合は
 保存した状態をミニバッファへ引き継ぎます。
 =repeat-mode= のキー列が続く間も英字入力を保ち、2 秒間操作がなければ
-繰り返しを終了して元の IME 状態へ戻します。コマンド終了時に選ばれている
-ウィンドウが読み取り専用バッファを表示していれば IME をオフにし、
-編集可能なバッファへ戻ったら復元します。
-読み取り専用バッファでの日本語検索は手動で IME をオンにでき、検索を
-終えたら再びオフにします。
+繰り返しを終了します。
+
+新しいバッファは英字入力で始めます。選択ウィンドウのバッファが書き込み可能で、
+=a= が通常の文字入力または Org の文字入力に割り当てられている間は、IME の状態を
+バッファごとに記憶します。一時キーマップなどでコマンドを操作中は英字入力に切り替え、編集に
+戻るとそのバッファの状態を復元します。インクリメンタル検索中は読み取り専用
+でも手動で IME をオンにできます。検索中の変更は編集時の状態に影響しません。
 
 #+begin_src emacs-lisp
   (use-package minibuffer
@@ -404,11 +1295,12 @@ Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[
     (defvar my-ime-prefix-state nil
       "Saved (BUFFER . STATUS) for a native IME key prefix.")
 
-    (defvar my-ime-last-editable-state nil
-      "Last native IME status observed in an editable buffer.")
+    (defvar-local my-ime-editing-status nil
+      "Native IME preference for editing this buffer.")
+    (put 'my-ime-editing-status 'permanent-local t)
 
-    (defvar my-ime-readonly-state nil
-      "Native IME status to restore after leaving read-only buffers.")
+    (defvar my-ime-editing-buffer nil
+      "Buffer whose editing preference currently controls the native IME.")
 
     (defvar-local my-minibuffer-ime-open-status nil
       "Saved native IME status for this minibuffer invocation.")
@@ -483,87 +1375,59 @@ Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[
       (lambda (&optional _prompt)
         (when (and (my-ime-available-p)
                    (null my-ime-prefix-state))
+          (my-ime-before-command)
           (setq my-ime-prefix-state
                 (cons (current-buffer) (my-ime-open-p)))
           (my-ime-set-status nil))
         key))
 
-    (defun my-ime-restore-prefix ()
-      "Restore the IME saved before a command prefix or repeat sequence."
-      (when my-ime-prefix-state
-        (let ((status (cdr my-ime-prefix-state)))
-          (setq my-ime-prefix-state nil)
-          (when (my-ime-available-p)
-            (my-ime-set-status status))
-          (unless (or (minibufferp) buffer-read-only)
-            (setq my-ime-last-editable-state (cons t status))))))
+    (defun my-ime-editing-p ()
+      "Return non-nil when plain letters insert text in the current buffer."
+      (and (not buffer-read-only)
+           (not overriding-terminal-local-map)
+           (not overriding-local-map)
+           (not (bound-and-true-p repeat-in-progress))
+           (memq (key-binding "a") '(self-insert-command org-self-insert-command))))
 
     (defun my-ime-before-command ()
-      "Remember the user's IME state while editing writable text."
-      (when (and (my-ime-available-p)
-                 (not (minibufferp))
-                 (not buffer-read-only))
-        (setq my-ime-last-editable-state
-              (cons t (cond (my-ime-prefix-state
-                             (cdr my-ime-prefix-state))
-                            (my-ime-readonly-state
-                             (cdr my-ime-readonly-state))
-                            ((bound-and-true-p repeat-in-progress)
-                             (if my-ime-last-editable-state
-                                 (cdr my-ime-last-editable-state)
-                               (my-ime-open-p)))
-                            (t (my-ime-open-p)))))))
+      "Save manual IME changes before a command can switch buffers."
+      (when (and (eq my-ime-editing-buffer (current-buffer))
+                 (not my-ime-prefix-state)
+                 (not (bound-and-true-p isearch-mode))
+                 (my-ime-available-p))
+        (setq my-ime-editing-status (my-ime-open-p))))
 
     (defun my-ime-after-command ()
-      "Keep command-only buffers and repeat keys in English."
-      ;; A command can select a window inside `with-current-buffer', then
-      ;; return with its original buffer current.
+      "Apply the selected buffer's preference when returning to text input."
       (with-current-buffer (window-buffer (selected-window))
-        (when (and (my-ime-available-p) (not (minibufferp)))
-          (cond
-           (buffer-read-only
-            (unless my-ime-readonly-state
-              (setq my-ime-readonly-state
-                    (or (and my-ime-prefix-state
-                             (cons t (cdr my-ime-prefix-state)))
-                        my-ime-last-editable-state
-                        (cons t (my-ime-open-p)))))
-            (when (and (not (bound-and-true-p isearch-mode))
-                       (my-ime-open-p))
-              (my-ime-set-status nil))
-            (setq my-ime-prefix-state nil))
-           (my-ime-readonly-state
-            (let ((status (cdr my-ime-readonly-state)))
-              (setq my-ime-readonly-state nil
-                    my-ime-last-editable-state (cons t status))
-              (if (bound-and-true-p repeat-in-progress)
-                  (progn
-                    (setq my-ime-prefix-state
-                          (cons (current-buffer) status))
-                    (my-ime-set-status nil))
-                (setq my-ime-prefix-state nil)
-                (my-ime-set-status status))))
-           ((bound-and-true-p repeat-in-progress)
-            (unless my-ime-prefix-state
-              (setq my-ime-prefix-state
-                    (cons (current-buffer)
-                          (if my-ime-last-editable-state
-                              (cdr my-ime-last-editable-state)
-                            (my-ime-open-p))))
-              (my-ime-set-status nil)))
-           (t (my-ime-restore-prefix))))))
+        (when (my-ime-available-p)
+          (let ((prefix my-ime-prefix-state))
+            (setq my-ime-prefix-state nil)
+            (cond
+             ((or (minibufferp) (bound-and-true-p isearch-mode))
+              (when (eq (car-safe prefix) (current-buffer))
+                (my-ime-set-status (cdr prefix))))
+             ((my-ime-editing-p)
+              (if (and (eq my-ime-editing-buffer (current-buffer))
+                       (not prefix))
+                  (setq my-ime-editing-status (my-ime-open-p))
+                (setq my-ime-editing-buffer (current-buffer))
+                (unless (eq (my-ime-open-p) my-ime-editing-status)
+                  (my-ime-set-status my-ime-editing-status))))
+             (t
+              (setq my-ime-editing-buffer nil)
+              (when (my-ime-open-p)
+                (my-ime-set-status nil))))))))
 
     (defun my-ime-after-repeat-exit (&rest _)
-      "Restore the IME when a repeat sequence ends while editing."
-      (unless (or (minibufferp) buffer-read-only my-ime-readonly-state)
-        (my-ime-restore-prefix)))
+      "Recheck the selected buffer when repeat ends on a timer."
+      (unless my-ime-prefix-state
+        (my-ime-after-command)))
 
     (defun my-ime-after-isearch ()
-      "Turn the IME off again after searching a read-only buffer."
-      (when (and (my-ime-available-p)
-                 buffer-read-only
-                 my-ime-readonly-state)
-        (my-ime-set-status nil)))
+      "Discard the search session's IME setting."
+      (setq my-ime-editing-buffer nil)
+      (my-ime-after-command))
 
     (defun my-ime-setup-frame (&optional frame)
       "Initialize native input and command prefixes on graphical FRAME."
@@ -621,7 +1485,6 @@ Emacs は直接入力で起動します。=C-\= で GTK に入力を渡すと =[
     (add-hook 'isearch-mode-end-hook #'my-ime-after-isearch)
     (add-hook 'after-make-frame-functions #'my-ime-setup-frame)
     (my-ime-setup-frame)
-    (my-ime-before-command)
     (my-ime-after-command))
 #+end_src
 
@@ -1310,7 +2173,7 @@ Corfu の選択履歴で新しいものを優先します。履歴でも同順�
 カテゴリ別の照合方式も同様に調整しますが、候補取得を担当する
 =external= スタイルと、それ以外のカテゴリ設定は維持します。
 
-起動時に =nucleo-completion-isearch-mode= を有効にします。
+起動時に =nucleo-completion-isearch-mode= を有効にし、対応版では検索履歴も有効にします。
 通常の =C-s= / =C-r= で日本語の読みをローマ字で入力して検索できます。
 例えば =kensaku= で「検索」が見つかります。
 
@@ -1348,6 +2211,8 @@ Corfu の選択履歴で新しいものを優先します。履歴でも同順�
     :config
     (nucleo-completion-ensure-module)
     (nucleo-completion-isearch-mode +1)
+    (when (fboundp 'nucleo-completion-query-history-mode)
+      (nucleo-completion-query-history-mode +1))
     (setq completion-category-defaults
           (my-nucleo-completion-category-defaults completion-category-defaults)))
 #+end_src
@@ -2776,9 +3641,13 @@ camelCase などの語の境界を単語移動・編集で認識します。
 =custom-file= は先頭で =custom.el= に設定しています。
 手書きの設定を読み込んだ後で保存値を適用し、Customize からの変更を優先します。
 =custom.el= が未作成の環境でも起動できます。
+=package-autoremove= で使用中のパッケージが削除されないよう、
+保存済みの選択に =:ensure= と =:vc= で指定したパッケージを追加します。
 
 #+begin_src emacs-lisp
   (load custom-file 'noerror 'nomessage)
+  (setq package-selected-packages
+        (delete-dups (append my-declared-packages package-selected-packages nil)))
 #+end_src
 
 * 生成ファイルの末尾
