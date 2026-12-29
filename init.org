@@ -1153,7 +1153,7 @@ GNU ELPA の =pulsar= で、フォーカスが戻ったときやウィンドウ�
 モードラインやヘッダーラインの face は変更せず、テーマの表示を使います。
 GUI フレームの背景は =alpha-background= で不透明度 95% にします。
 
-#+begin_src emacs-lisp
+#+begin_src emacs-lisp :tangle no
   (use-package frame
     :ensure nil
     :demand t
